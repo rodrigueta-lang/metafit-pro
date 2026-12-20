@@ -176,6 +176,114 @@
     </${Card}>`;
   }
 
+
+  // ---------- comemoração, sequência e conquistas ----------
+  function confetti() {
+    try { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; } catch (e) { }
+    const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+    const colors = ['#ff6a3d', '#1638b5', '#5be3b4', '#ffd166', '#8cc8ff', '#ff8fb1'];
+    for (let i = 0; i < 90; i++) {
+      const c = document.createElement('i');
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.background = colors[i % colors.length];
+      c.style.animationDelay = (Math.random() * 0.5) + 's';
+      c.style.animationDuration = (1.8 + Math.random() * 1.4) + 's';
+      c.style.transform = 'rotate(' + Math.random() * 360 + 'deg)';
+      if (i % 3 === 0) c.style.borderRadius = '50%';
+      box.appendChild(c);
+    }
+    document.body.appendChild(box); setTimeout(() => box.remove(), 3600);
+  }
+  function streak(all) {
+    let n = 0, k = dkey();
+    const has = d => d && ((d.meals || []).length || (d.workout && d.workout.done) || (d.water || 0) > 0);
+    if (!has(all[k])) k = M.addDays(k, -1);
+    while (has(all[k])) { n++; k = M.addDays(k, -1); }
+    return n;
+  }
+  function badges(S) {
+    const all = Store.allDays(), p = S.profile, m = metrics(p);
+    const days = Object.values(all);
+    const treinos = days.filter(d => d.workout && d.workout.done).length;
+    const aguaOk = days.filter(d => (d.water || 0) >= m.waterMl).length;
+    const protOk = days.filter(d => M.sum(d.meals || []).p >= m.protein * 0.95).length;
+    const fotos = days.reduce((a, d) => a + (d.meals || []).filter(x => x.photoId).length, 0);
+    const evo = S.evo.filter(e => !e.deleted && +e.weight).sort((a, b) => a.date < b.date ? -1 : 1);
+    const lost = evo.length ? (+p.startWeight || evo[0].weight) - evo[evo.length - 1].weight : 0;
+    const st = streak(all);
+    return [
+      ['primeiro-treino', 'Primeiro treino', 'Finalizou o 1º treino', treinos >= 1, 'Dumbbell'],
+      ['5-treinos', 'Pegou o ritmo', '5 treinos finalizados', treinos >= 5, 'Dumbbell'],
+      ['20-treinos', 'Rato de academia', '20 treinos finalizados', treinos >= 20, 'Trophy'],
+      ['sequencia-7', 'Semana firme', '7 dias seguidos registrando', st >= 7, 'Flame'],
+      ['sequencia-30', 'Hábito formado', '30 dias seguidos registrando', st >= 30, 'Flame'],
+      ['agua-3', 'Bem hidratado', 'Bateu a meta de água em 3 dias', aguaOk >= 3, 'Droplet'],
+      ['proteina-5', 'Proteína em dia', 'Bateu a meta de proteína em 5 dias', protOk >= 5, 'Award'],
+      ['foto-10', 'Fotógrafo do prato', '10 pratos registrados por foto', fotos >= 10, 'Camera'],
+      ['menos-2', 'Primeiros −2 kg', 'Perdeu 2 kg desde o início', lost >= 2, 'TrendingUp'],
+      ['menos-5', 'Menos 5 kg', 'Perdeu 5 kg desde o início', lost >= 5, 'TrendingUp'],
+      ['menos-10', 'Menos 10 kg', 'Perdeu 10 kg desde o início', lost >= 10, 'Trophy'],
+    ].map(([id, name, desc, ok, icon]) => ({ id, name, desc, ok: !!ok, icon }));
+  }
+  // avisa e comemora conquistas novas e metas do dia
+  function useCelebrations(S) {
+    useEffect(() => {
+      const S = Store.S;
+      if (!S.settings.wizardDone) return;
+      const got = badges(S).filter(b => b.ok).map(b => b.id);
+      const seen = S.settings.badgesSeen;
+      if (!seen) { Store.update('settings', st => Object.assign({}, st, { badgesSeen: got })); return; }
+      const fresh = got.filter(id => !seen.includes(id));
+      if (fresh.length) {
+        const b = badges(S).find(x => x.id === fresh[0]);
+        confetti(); toast('Conquista desbloqueada: ' + b.name + '!');
+        Store.update('settings', st => Object.assign({}, st, { badgesSeen: (st.badgesSeen || []).concat(fresh) }));
+      }
+      const k = dkey(), d = Store.day(k), m = metrics(S.profile), flags = d.flags || {};
+      const hit = [];
+      if (!flags.agua && d.water >= m.waterMl) hit.push(['agua', 'Meta de água batida hoje!']);
+      if (!flags.prot && M.sum(d.meals).p >= m.protein * 0.95) hit.push(['prot', 'Meta de proteína batida hoje!']);
+      if (hit.length) {
+        confetti(); toast(hit.map(h => h[1]).join(' '));
+        Store.setDay(k, x => Object.assign({}, x, { flags: Object.assign({}, x.flags || {}, Object.fromEntries(hit.map(h => [h[0], true]))) }));
+      }
+    }, [S.months, S.evo, S.settings.wizardDone]);
+  }
+  const CHEER = ['Bora que hoje é dia de evoluir.', 'Um prato de cada vez, um treino de cada vez.', 'Constância vence pressa.', 'Seu eu de daqui a 3 meses agradece.', 'Água, proteína e movimento. O resto é detalhe.', 'Hoje conta. Bora!', 'Pequenas vitórias todo dia.'];
+
+  // ---------- música (Spotify) ----------
+  const PLAYLISTS = [
+    { id: '37i9dQZF1DX76Wlfdnj7AP', name: 'Beast Mode', desc: 'Oficial do Spotify, pesada para musculação' },
+    { id: '12kNrq0RnI0Y1s4UfxmYro', name: 'Top músicas para treinar', desc: 'Eletrônicas e hits para malhar' },
+    { id: '7AHeqG1gNGAz7W5TMi2UI8', name: 'Academia animada', desc: 'Nacionais e internacionais, funk e pop' },
+    { id: '0XZEUrtvGcOwlvB5LVLhca', name: 'Treino: as melhores', desc: 'Treino pesado e motivação' },
+  ];
+  function parseSpotify(url) {
+    const m = String(url || '').match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|artist|track|show)\/([A-Za-z0-9]{10,40})/);
+    return m ? { type: m[1], id: m[2] } : null;
+  }
+  function MusicCard() {
+    const S = useStore();
+    const [open, setOpen] = useState(false);
+    const [link, setLink] = useState('');
+    const cur = S.settings.music || null;
+    const canEmbed = !!window.MF_WEB;
+    const pick = mus => { Store.update('settings', st => Object.assign({}, st, { music: mus })); setOpen(false); };
+    const url = mus => 'https://open.spotify.com/' + (mus.type || 'playlist') + '/' + mus.id;
+    return html`<${Card} className="music">
+      <div className="flex items-center justify-between gap-2 flex-wrap"><h3 className="h3 flex items-center gap-2"><span className="music-ic"><${I} n="Music" s=${18} /></span>Música do treino</h3>
+        <div className="flex gap-2">${cur ? html`<a className="btn btn-ghost" href=${url(cur)} target="_blank" rel="noopener"><${I} n="ExternalLink" s=${16} />Abrir no Spotify</a>` : null}<${Btn} kind="soft" onClick=${() => setOpen(!open)}>${cur ? 'Trocar' : 'Escolher música'}</${Btn}></div></div>
+      ${cur && canEmbed && !open ? html`<iframe className="spotify" title="Player do Spotify" src=${'https://open.spotify.com/embed/' + (cur.type || 'playlist') + '/' + cur.id + '?theme=0'} height="152" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>` : null}
+      ${cur && !canEmbed && !open ? html`<p className="muted text-sm mt-2">Tocando pelo app do Spotify: ${cur.name}. Toque em "Abrir no Spotify".</p>` : null}
+      ${open ? html`<div className="mt-3 space-y-2">
+        ${PLAYLISTS.map(pl => html`<button key=${pl.id} className=${'fav w-full ' + (cur && cur.id === pl.id ? 'on' : '')} onClick=${() => pick(Object.assign({ type: 'playlist' }, pl))}><span><b>${pl.name}</b><br/><span className="muted text-sm">${pl.desc}</span></span><${I} n="Play" s=${18} /></button>`)}
+        <form className="flex gap-2 mt-2" onSubmit=${e => { e.preventDefault(); const m = parseSpotify(link); if (!m) { toast('Cole um link do Spotify (playlist, álbum ou artista).', 'warn'); return; } pick({ type: m.type, id: m.id, name: 'Sua playlist' }); setLink(''); }}><input className="inp" placeholder="Ou cole o link da sua playlist do Spotify" value=${link} onChange=${e => setLink(e.target.value)} /><${Btn} kind="soft" type="submit">Usar</${Btn}></form>
+        ${cur ? html`<button className="link text-sm" onClick=${() => pick(null)}>Tirar a música</button>` : null}
+        <p className="text-xs muted">${canEmbed ? 'Logado no Spotify no celular, toca a música inteira; sem login, toca trechos de 30 segundos.' : 'Aqui dentro do Claude o player não abre; a música toca no app do Spotify.'}</p>
+      </div>` : null}
+    </${Card}>`;
+  }
+
   // ---------- recomendação: o que comer e beber agora ----------
   function Recommend({ k, compact }) {
     const S = useStore();
@@ -291,9 +399,10 @@
       <section className="board mb-4" aria-label="Placar do dia">
         <div className="board-grid">
           <div>
-            <p className="sub">${left >= 0 ? 'Restam para hoje' : 'Acima da meta hoje'}</p>
+            <p className="sub board-top"><span>${left >= 0 ? 'Restam para hoje' : 'Acima da meta hoje'}</span>${(() => { const n = streak(Store.allDays()); return n >= 2 ? html`<span className="streak"><${I} n="Flame" s=${16} />${n} dias seguidos</span>` : null; })()}</p>
             <p className=${'score ' + (left < 0 ? 'over' : '')}>${Math.abs(r0(left)).toLocaleString('pt-BR')}</p>
             <p className="sub mt-1">kcal de ${m.kcal.toLocaleString('pt-BR')} · ${day.meals.length} ${day.meals.length === 1 ? 'refeição' : 'refeições'}</p>
+            <p className="cheer">${CHEER[new Date().getDate() % CHEER.length]}</p>
           </div>
           <div className="lanes">
             ${[['Calorias', tot.kcal, m.kcal, 'kcal', '#ff8a5c'], ['Proteína', tot.p, m.protein, 'g', '#5be3b4'], ['Água', day.water / 1000, m.waterMl / 1000, 'L', '#8cc8ff'], ['Carbo', tot.c, m.carb, 'g', '#ffd166']].map(([l, v, mx, u, c]) => html`<div key=${l} className="lane"><span>${l}</span><div className="track"><i style=${{ width: Math.min(100, mx ? v / mx * 100 : 0) + '%', background: c }}></i></div><b>${u === 'L' ? r1(v) : r0(v)}<span className="sub"> / ${u === 'L' ? r1(mx) : mx} ${u}</span></b></div>`)}
@@ -302,17 +411,17 @@
       </section>
       <div className="mb-4"><${Recommend} k=${k} compact /></div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <${Card}>
+        <${Card} className="tint-water">
           <div className="flex items-center justify-between"><h2 className="h2 flex items-center gap-2"><${I} n="Droplet" className="text-water" />Água</h2><b>${r1(day.water / 1000)} / ${p.waterL} L</b></div>
           <${Bar} value=${day.water} max=${m.waterMl} color="var(--water)" />
           <div className="grid grid-cols-3 gap-2 mt-3">${[250, 500, 750].map(ml => html`<${Btn} key=${ml} kind="soft" onClick=${() => { Store.setDay(k, d => Object.assign({}, d, { water: d.water + ml })); }}>+${ml} ml</${Btn}>`)}</div>
           <${Btn} kind="ghost" className="mt-2 w-full" onClick=${() => Store.setDay(k, d => Object.assign({}, d, { water: Math.max(0, d.water - 250) }))}><${I} n="Minus" s=${16} />Desfazer 250 ml</${Btn}>
         </${Card}>
-        <${Card}>
+        <${Card} className="tint-hot">
           <h2 className="h2 flex items-center gap-2"><${I} n="Dumbbell" />Treino de hoje</h2>
           ${isGym && plan && todayIdx >= 0 ? html`<p className="mt-2 text-lg font-bold">${plan.days[todayIdx].name}</p><p className="muted">${plan.days[todayIdx].exercises.length} exercícios + ${p.cardioMin} min de cardio</p>${day.workout?.done ? html`<p className="ok-t mt-2 font-semibold">Concluído hoje.</p>` : html`<${Btn} className="mt-3 w-full" onClick=${() => go('treino', { start: true })}><${I} n="Play" s=${18} />Começar treino</${Btn}>`}` : html`<p className="mt-2 muted">${isGym ? 'Monte seu treino na aba Treino.' : 'Dia de descanso. Caminhar 30 min ajuda na recuperação e na glicemia.'}</p><${Btn} kind="soft" className="mt-3" onClick=${() => go('treino')}>Ver treino da semana</${Btn}>`}
         </${Card}>
-        <${Card}>
+        <${Card} className="tint-mint">
           <h2 className="h2 flex items-center gap-2"><${I} n="Scale" />Peso</h2>
           ${lastEvo ? html`<p className="mt-2"><b className="big">${lastEvo.weight}</b> kg <span className="muted">em ${fmtD(lastEvo.date)}</span></p><p className=${lost > 0 ? 'ok-t font-semibold' : 'muted'}>${lost > 0 ? '−' + lost + ' kg desde o início' : 'Registre toda semana no mesmo horário.'}</p>` : html`<p className="mt-2 muted">Nenhuma pesagem ainda.</p>`}
           <p className="muted text-sm mt-1">IMC ${m.imc} · ${m.imcLabel}</p>
@@ -619,6 +728,7 @@
         <ul className="mt-3 text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, e.reps, M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between gap-2"><button className="link" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted whitespace-nowrap">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph)} · ${sug ? sug.next + ' kg' : (M.startLoad(e.exId, p) || {}).label || '—'}</span></li>`; })}</ul>
       </${Card}>`; })}</div>
       ${sortedDays.length > plan.days.length ? html`<p className="muted mt-3 text-sm">Dias além da divisão (${sortedDays.slice(plan.days.length).map(d => WD[d]).join(', ')}): cardio de ${p.cardioMin + 10} min e mobilidade.</p>` : null}
+      <div className="mt-4"><${MusicCard} /></div>
       <${GuideLibrary} />
       <${GuideModal} exId=${guide} onClose=${() => setGuide(null)} />
       <${Modal} open=${!!pick} onClose=${() => setPick(null)} title="Hoje não é dia de treino. Qual fazer?">
@@ -655,13 +765,14 @@
     const finish = async () => {
       if (doneSets < totalSets && !(await ask('Ainda faltam ' + (totalSets - doneSets) + ' séries. Finalizar mesmo assim?', 'Finalizar'))) return;
       upd(wk => Object.assign({}, wk, { done: true, finishedAt: Date.now(), durationMin: Math.round((Date.now() - wk.startedAt) / 60000) }));
-      toast('Treino salvo. Volume total: ' + r0(vol) + ' kg.');
+      confetti(); toast('Treino concluído! Volume total: ' + r0(vol) + ' kg.');
       onExit();
     };
     const cancel = async () => { if (await ask('Descartar o treino de hoje? As cargas anotadas serão apagadas.', 'Descartar')) { Store.setDay(k, x => Object.assign({}, x, { workout: null })); onExit(); } };
     return html`<div className="pb-28">
       <${Title} sub=${mmss(elapsed) + ' de treino · ' + doneSets + '/' + totalSets + ' séries · ' + r0(vol) + ' kg de volume'} right=${html`<div className="flex gap-2"><${Btn} kind="ghost" onClick=${onExit}><${I} n="ChevronLeft" s=${16} />Plano</${Btn}><${Btn} kind="ghost" onClick=${cancel}><${I} n="Trash2" s=${16} /></${Btn}></div>`}>${w.name}</${Title}>
       <${Bar} value=${doneSets} max=${totalSets} color="var(--sup)" />
+      <div className="mt-4"><${MusicCard} /></div>
       <div className="safety mt-4"><${I} n="AlertTriangle" s=${18} /><span>Solte o ar na hora da força (subida/empurrada) e puxe o ar na volta. Nunca prenda a respiração. Beba água a cada 2 ou 3 exercícios.</span></div>
       <div className="space-y-4 mt-4">${w.exercises.map((e, ei) => {
       const ex = D.EXERCISES[e.exId] || { name: e.exId, alts: [], tip: '' };
@@ -789,6 +900,9 @@
         <${Card}><h2 className="h2 mb-2">Glicemia em jejum (mg/dL)</h2><${LineChart} series=${[{ name: 'Glicemia', color: 'var(--warn)', points: gPts }]} goal=${99} /><p className="muted text-sm mt-1">Linha tracejada: 99 mg/dL (limite do normal)</p></${Card}>
         <${Card}><h2 className="h2 mb-2">Pressão arterial (mmHg)</h2><${LineChart} series=${[{ name: 'Sistólica', color: 'var(--bad)', points: sysPts }, { name: 'Diastólica', color: 'var(--water)', points: diaPts }]} /></${Card}>
       </div>
+      <${Card} className="mt-4"><h2 className="h2 flex items-center gap-2"><${I} n="Trophy" />Conquistas</h2>
+        <div className="badges mt-3">${badges(S).map(b => html`<div key=${b.id} className=${'badge-card ' + (b.ok ? 'ok' : '')}><span className="b-ic"><${I} n=${b.ok ? b.icon : 'Lock'} s=${20} /></span><b>${b.name}</b><small>${b.desc}</small></div>`)}</div>
+      </${Card}>
       <${Calendar} month=${month} setMonth=${setMonth} all=${all} evo=${evo} onPick=${setSel} />
       <${Card} className="mt-4"><h2 className="h2 mb-2">Registros</h2>${evo.length ? html`<div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Data</th><th>Peso</th><th>Cintura</th><th>Abdômen</th><th>Braço</th><th>Coxa</th><th>Glicemia</th><th>Pressão</th><th></th></tr></thead><tbody>${evo.slice().reverse().map(e => html`<tr key=${e.id}><td>${fmtD(e.date)}</td><td>${e.weight}</td><td>${e.waist}</td><td>${e.abd}</td><td>${e.arm}</td><td>${e.thigh}</td><td>${e.glucose}</td><td>${e.sys ? e.sys + '/' + e.dia : ''}</td><td><button className="icon-btn" aria-label="Apagar registro" onClick=${async () => { if (await ask('Apagar o registro de ' + fmtD(e.date) + '?', 'Apagar')) { Store.set('evo', S.evo.map(x => x.id === e.id ? { id: x.id, deleted: true } : x)); (e.photoIds || []).forEach(id => Photos.del(id)); } }}><${I} n="Trash2" s=${16} /></button></td></tr>`)}</tbody></table></div>` : html`<p className="empty">Nenhum registro ainda.</p>`}</${Card}>
       <${Modal} open=${add} onClose=${() => setAdd(false)} title="Registrar evolução" wide><${EvoForm} onDone=${() => setAdd(false)} /></${Modal}>
@@ -959,6 +1073,7 @@
     const [toasts, setToasts] = useState([]);
     const [dlg, setDlg] = useState(null);
     const [people, setPeople] = useState(false);
+    useCelebrations(S);
     const [wiz, setWiz] = useState(false);
     useEffect(() => {
       let shown = null;
