@@ -2,7 +2,7 @@
    Implementa a mesma interface que o app usa dentro do Claude (claude.use), então o resto do código não muda. */
 (function () {
   const SB_URL = 'https://qpqaqulnldgxwqacwiqv.supabase.co';
-  const SB_KEY = 'COLE_A_CHAVE_PUBLICA_AQUI';
+  const SB_KEY = 'sb_publishable_EcIqFlst6zAr1MlGZeHhcQ_9Pgi4YRj';
   const AI_LIMIT = 40;
   const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
   let session = null;
