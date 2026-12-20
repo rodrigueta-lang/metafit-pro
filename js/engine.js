@@ -548,6 +548,26 @@
     const step = ex.group === 'pernas' && ex.type === 'c' ? 5 : 2.5;
     return { last, maxKg, next: hitTop ? maxKg + step : maxKg, up: hitTop };
   }
+  // carga inicial recomendada quando ainda não há histórico do exercício
+  const LOWER = new Set(['pernas', 'posterior', 'glúteo', 'panturrilha']);
+  function startLoad(exId, p) {
+    const ex = EXERCISES[exId] || {}; const ratio = (window.MF_DATA.START || {})[exId];
+    const per = ex.equip === 'halter' && !['agach-goblet'].includes(exId) ? ' por halter' : ex.equip === 'barra' ? ' no total (com a barra)' : ex.equip === 'peso corporal' ? '' : ex.equip === 'polia' ? ' na polia' : ' na máquina';
+    if (!ratio) return ex.equip === 'peso corporal' ? { kg: 0, label: 'Peso do corpo', per: '' } : null;
+    const w = +p.weight || 80, h = (+p.height || 170) / 100;
+    const ideal = 25 * h * h;
+    const wEff = w > ideal ? (w + ideal) / 2 : w; // força acompanha a massa magra, não o peso total
+    let k = ratio * wEff;
+    if (p.sex === 'f') k *= LOWER.has(ex.group) ? 0.75 : 0.55;
+    k *= { nunca: 0.7, iniciante: 0.85, intermediario: 1.15 }[p.level] || 0.85;
+    k *= { gordura: 0.9, saude: 0.85, definicao: 1, massa: 1.05 }[p.goal] || 1;
+    if (+p.age >= 50) k *= 0.85;
+    const step = ex.equip === 'halter' ? 1 : ex.equip === 'barra' ? 2.5 : 5;
+    let kg = Math.round(k / step) * step;
+    if (ex.equip === 'halter') kg = Math.max(2, kg); else if (ex.equip === 'barra') kg = Math.max(exId.includes('rosca') ? 10 : 20, kg); else kg = Math.max(5, kg);
+    if (exId === 'barra-fixa-assist') return { kg, label: kg + ' kg de contrapeso (ajuda)', per: '' };
+    return { kg, label: kg + ' kg' + per, per };
+  }
   function e1rm(kg, reps) { return kg * (1 + (reps || 1) / 30); }
   function loadHistory(exId) {
     const all = Store.allDays();
@@ -757,5 +777,5 @@ Responda SOMENTE com JSON: {"split":"nome da divisão","notes":"2 a 4 frases em 
     return out;
   }
 
-  window.MF = { violations, mergeDay, parseText, recommend, Store, Photos, AI, shrink, metrics, foodMacro, sum, guessFood, glycemic, plate, plateVerdict, buildMeal, tipFor, generateMenu, swapMeal, shoppingList, slotsFor, makePlan, scheduleMap, phase, repsFor, suggestLoad, loadHistory, healthFlags, dkey, parseD, addDays, uid, r0, r1, clamp, WD, WDL, fmtD, mondayOf, monthOf, norm, blocked };
+  window.MF = { startLoad, violations, mergeDay, parseText, recommend, Store, Photos, AI, shrink, metrics, foodMacro, sum, guessFood, glycemic, plate, plateVerdict, buildMeal, tipFor, generateMenu, swapMeal, shoppingList, slotsFor, makePlan, scheduleMap, phase, repsFor, suggestLoad, loadHistory, healthFlags, dkey, parseD, addDays, uid, r0, r1, clamp, WD, WDL, fmtD, mondayOf, monthOf, norm, blocked };
 })();

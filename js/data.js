@@ -335,5 +335,16 @@
     saude: { label: 'Saúde e glicemia', desc: 'Controlar glicemia e pressão, ter disposição', rate: 0.5, reps: '12-15', restC: 60, restI: 45, cardio: 30 },
   };
 
-  window.MF_DATA = { FOODS, byName, TEMPLATES, EXERCISES, DAYS, SPLITS, FAV_SUGGEST, RESTR_SUGGEST, PORTIONS, portionsFor, GUIDE, BEGINNER_SWAP, GOALS };
+  // Carga inicial: fração do peso corporal (homem iniciante, 10-12 repetições). Ajustada por sexo, nível, objetivo e idade.
+  const START = {
+    'supino-reto': .35, 'supino-halter': .10, 'supino-inclinado': .08, 'supino-incl-maquina': .25, 'supino-maquina': .30, 'crucifixo': .20, 'crossover': .07, 'crucifixo-halter': .06, 'flexao': 0,
+    'puxada-frente': .35, 'puxada-neutra': .35, 'barra-fixa-assist': .5, 'remada-curvada': .30, 'remada-baixa': .35, 'remada-maquina': .30, 'remada-unilateral': .12, 'pullover': .15,
+    'desenvolvimento': .08, 'desenv-maquina': .20, 'elevacao-lateral': .03, 'elev-lateral-polia': .03, 'face-pull': .15, 'crucifixo-inverso': .12,
+    'rosca-direta': .15, 'rosca-halter': .06, 'rosca-martelo': .07, 'rosca-polia': .12, 'triceps-polia': .18, 'triceps-corda': .15, 'triceps-frances': .08,
+    'agachamento': .40, 'agach-smith': .35, 'agach-goblet': .12, 'leg-press': .90, 'hack': .50, 'cadeira-extensora': .30, 'afundo': .06, 'bulgaro': .05,
+    'stiff': .10, 'terra-romeno': .40, 'mesa-flexora': .20, 'cadeira-flexora': .25, 'elevacao-pelvica': .40, 'glute-maquina': .15, 'abducao': .30,
+    'panturrilha-pe': .40, 'panturrilha-sentado': .25, 'panturrilha-leg': .60, 'prancha': 0, 'abdominal-polia': .20, 'abdominal-infra': 0,
+  };
+
+  window.MF_DATA = { FOODS, byName, TEMPLATES, EXERCISES, DAYS, SPLITS, FAV_SUGGEST, RESTR_SUGGEST, PORTIONS, portionsFor, GUIDE, BEGINNER_SWAP, GOALS, START };
 })();

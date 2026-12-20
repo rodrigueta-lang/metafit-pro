@@ -591,7 +591,7 @@
         if (!(await ask('Você tem um treino em andamento hoje (' + day.workout.name + '). Trocar por outro apaga as séries anotadas. Continuar?', 'Trocar treino'))) { setView('live'); return; }
       }
       const d = plan.days[idx];
-      const w = { name: d.name, planIdx: idx, startedAt: Date.now(), done: false, cardioMin: 0, exercises: d.exercises.map(e => { const sets = Math.max(1, e.sets + ph.setsAdd); const sug = M.suggestLoad(e.exId, e.reps, k); return { exId: e.exId, rest: e.rest, reps: M.repsFor(e.reps, ph), sets: Array.from({ length: sets }, () => ({ kg: sug ? r1(sug.next * ph.load) : '', reps: '', done: false })) }; }) };
+      const w = { name: d.name, planIdx: idx, startedAt: Date.now(), done: false, cardioMin: 0, exercises: d.exercises.map(e => { const sets = Math.max(1, e.sets + ph.setsAdd); const sug = M.suggestLoad(e.exId, e.reps, k); const st = sug ? null : M.startLoad(e.exId, p); return { exId: e.exId, rest: e.rest, reps: M.repsFor(e.reps, ph), sets: Array.from({ length: sets }, () => ({ kg: sug ? r1(sug.next * ph.load) : st && st.kg ? r1(st.kg * ph.load) : '', reps: '', done: false })) }; }) };
       Store.setDay(k, x => Object.assign({}, x, { workout: w }));
       setView('live');
     }
@@ -616,7 +616,7 @@
         ${plan.notes ? html`<p className="panel text-sm mt-3"><b>Ajustes do Claude:</b> ${plan.notes}</p>` : null}</${Card}>
       <div className="grid gap-4 md:grid-cols-2">${plan.days.map((d, i) => { const wds = Object.entries(sched).filter(([, v]) => v === i).map(([w]) => WD[w]); return html`<${Card} key=${i}>
         <div className="flex items-start justify-between gap-2"><div><span className="eyebrow">${wds.join(', ') || 'Extra'}</span><h3 className="h3 mt-1">${d.name}</h3></div><${Btn} kind="soft" onClick=${() => startDay(i)}><${I} n="Play" s=${16} />Iniciar</${Btn}></div>
-        <ul className="mt-3 text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, e.reps, M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between gap-2"><button className="link" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted whitespace-nowrap">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph)}${sug ? ' · ' + sug.maxKg + ' kg' : ''}</span></li>`; })}</ul>
+        <ul className="mt-3 text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, e.reps, M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between gap-2"><button className="link" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted whitespace-nowrap">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph)} · ${sug ? sug.next + ' kg' : (M.startLoad(e.exId, p) || {}).label || '—'}</span></li>`; })}</ul>
       </${Card}>`; })}</div>
       ${sortedDays.length > plan.days.length ? html`<p className="muted mt-3 text-sm">Dias além da divisão (${sortedDays.slice(plan.days.length).map(d => WD[d]).join(', ')}): cardio de ${p.cardioMin + 10} min e mobilidade.</p>` : null}
       <${GuideLibrary} />
@@ -670,7 +670,7 @@
       return html`<${Card} key=${ei + e.exId} className=${allDone ? 'opacity-70' : ''}>
         <div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="h3">${ei + 1}. ${ex.name}</h3><p className="muted text-sm">${e.sets.length}×${e.reps} · descanso ${e.rest || (ex.type === 'c' ? 90 : 60)}s · ${ex.group}</p></div>
           <div className="flex gap-1 flex-wrap justify-end"><${Btn} kind="soft" onClick=${() => setGuide(e.exId)} title="Como fazer"><${I} n="Play" s=${16} />Como fazer</${Btn}><${Btn} kind="ghost" onClick=${() => setSwap(ei)} title="Substituir exercício"><${I} n="Repeat" s=${16} />Trocar</${Btn}></div></div>
-        ${sug ? html`<p className=${'text-sm mt-2 ' + (sug.up ? 'ok-t font-semibold' : 'muted')}>Último treino (${fmtD(sug.last.date)}): ${sug.last.sets.filter(s => s.done).map(s => s.kg + 'kg×' + s.reps).join(', ')}${sug.up ? ' → bateu o topo da faixa: suba para ' + sug.next + ' kg' : ' → repita ' + sug.maxKg + ' kg e tente mais repetições'}</p>` : html`<p className="muted text-sm mt-2">Primeira vez: escolha uma carga em que as últimas 2 repetições fiquem difíceis.</p>`}
+        ${sug ? html`<p className=${'text-sm mt-2 ' + (sug.up ? 'ok-t font-semibold' : 'muted')}>Último treino (${fmtD(sug.last.date)}): ${sug.last.sets.filter(s => s.done).map(s => s.kg + 'kg×' + s.reps).join(', ')}${sug.up ? ' → bateu o topo da faixa: suba para ' + sug.next + ' kg' : ' → repita ' + sug.maxKg + ' kg e tente mais repetições'}</p>` : html`<p className="text-sm mt-2"><b>Carga inicial sugerida: ${(M.startLoad(e.exId, p) || {}).label || 'peso do corpo'}.</b> <span className="muted">Se as repetições saírem fáceis, suba um pouco na próxima série; se não completar com boa postura, desça. Máquinas variam de uma academia para outra.</span></p>`}
         <p className="text-sm mt-1">${ex.tip}</p>
         <div className="sets mt-3"><span className="muted">Série</span><span className="muted">Carga (kg)</span><span className="muted">Reps</span><span></span>
           ${e.sets.map((s, si) => html`<${React.Fragment} key=${si}><span className="font-bold">${si + 1}</span>
