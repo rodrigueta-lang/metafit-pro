@@ -229,7 +229,7 @@
     const del = new Set([...(a.deleted || []), ...(b.deleted || [])]);
     const meals = new Map();
     [...(a.meals || []), ...(b.meals || [])].forEach(m => { if (!del.has(m.id)) meals.set(m.id, m); });
-    return Object.assign({}, newer, { meals: [...meals.values()].sort((x, y) => String(x.time || '').localeCompare(String(y.time || ''))), water: newer.water, deleted: [...del], _t: Math.max(a._t || 0, b._t || 0) });
+    return Object.assign({}, newer, { meals: [...meals.values()].sort((x, y) => String(x.time || '').localeCompare(String(y.time || ''))), water: Math.max(+a.water || 0, +b.water || 0), deleted: [...del], _t: Math.max(a._t || 0, b._t || 0) });
   }
 
   // ---------- fotos (IndexedDB, só neste aparelho) ----------
@@ -273,21 +273,24 @@
   }
 
   // ---------- cálculos ----------
+  const dietSig = p => [safety(p).diet, p.vegetarian ? 'v' : '', (p.restrictions || []).slice().sort().join(','), (p.meds || []).slice().sort().join(',')].join('|');
   // segurança: o que cada condição de saúde muda no plano
   function safety(p) {
     const meds = p.meds || [], warn = [];
     let diet = DIETS[p.diet] ? p.diet : 'equilibrada';
     const hypo = meds.includes('insulina') || meds.includes('sulfonilureia');
     const preg = p.sex === 'f' && !!p.pregnant, minor = (+p.age || 30) < 18;
+    const imc0 = (+p.weight || 70) / Math.pow((+p.height || 170) / 100, 2), under = imc0 < 18.5;
+    if (under) warn.push('IMC abaixo de 18,5: o app não corta calorias. Procure um médico ou nutricionista.');
     if (preg && diet !== 'equilibrada') { diet = 'equilibrada'; warn.push('Na gestação e na amamentação o app usa a dieta equilibrada e não corta calorias. Siga o seu obstetra.'); }
     else if (preg) warn.push('Na gestação e na amamentação o app não corta calorias. Siga o seu obstetra.');
     if (minor) warn.push('Para menores de 18 anos o app não corta calorias. Procure um nutricionista.');
-    if (diet === 'keto' && (meds.includes('sglt2') || meds.includes('insulina') || p.kidney)) { diet = 'lc'; warn.push('Cetogênica bloqueada para a sua condição (remédio ou rins): usamos low carb. Só faça cetogênica com acompanhamento médico.'); }
+    if (diet === 'keto' && (meds.includes('sglt2') || hypo || p.kidney)) { diet = 'lc'; warn.push('Cetogênica bloqueada para a sua condição (remédio ou rins): usamos low carb. Só faça cetogênica com acompanhamento médico.'); }
     if (p.kidney && (diet === 'lc' || diet === 'keto')) warn.push('Com doença nos rins, a proteína fica mais baixa. Confirme a dieta com seu nefrologista.');
     if (hypo) warn.push('Você usa insulina ou remédio que baixa o açúcar (glibenclamida, glimepirida, gliclazida). Comer menos pode causar hipoglicemia: fale com seu médico para ajustar a dose ANTES de começar.');
-    if (meds.includes('sglt2') && diet !== 'equilibrada') warn.push('Dapagliflozina ou empagliflozina com pouco carboidrato pode causar cetoacidose. Só faça low carb com o seu médico sabendo.');
+    if (meds.includes('sglt2') && (diet === 'lc' || diet === 'keto')) { diet = 'lc_mod'; warn.push('Com dapagliflozina ou empagliflozina, pouco carboidrato pode causar cetoacidose: o app usa no máximo a low carb moderada. Fale com seu médico.'); }
     if (diet === 'keto') warn.push('Primeiras 2 semanas na cetogênica: capriche na água, no sal (caldo de carne/legumes), em folhas verdes e abacate para evitar dor de cabeça e cansaço.');
-    return { diet, warn, hypo, preg, minor };
+    return { diet, warn, hypo, preg, minor, under };
   }
   function metrics(p) {
     const w = +p.weight || 0, h = +p.height || 1, a = +p.age || 30, hm = h / 100;
@@ -299,7 +302,7 @@
     const ideal = 22 * hm * hm;
     const adj = imc >= 30 ? ideal + 0.25 * (w - ideal) : w; // peso ajustado para obesidade
     let kcal;
-    if (sf.preg || sf.minor) kcal = tdee;
+    if (sf.preg || sf.minor || sf.under) kcal = tdee;
     else if (goal.surplus) kcal = tdee * (1 + goal.surplus);
     else {
       const wantedDef = (+p.goalRate || 0) * 7700 / 7;
@@ -414,7 +417,7 @@
       return hay.includes(n) || n.split(' ').every(w => w.length > 2 && hay.includes(w));
     });
   }
-  const MEAT = /frango|carne|porco|peixe|frutos do mar|embutido|bacon|sardinha/;
+  const MEAT = /frango|carne|porco|peixe|frutos do mar|embutido|bacon|sardinha|atum|tilapia|salmao|camarao|presunto|linguica|calabresa|peru|bife|picanha|hamburguer|lombo|costela/;
   const tplCarb = t => t.items.reduce((a, it) => a + (byName[it.food] ? byName[it.food].c * it.g / 100 : 0), 0);
   function tplAllowed(t, p) {
     if (!t.items.every(it => byName[it.food] && !blocked(byName[it.food], p.restrictions || []))) return false;
@@ -466,6 +469,17 @@
         items.forEach((x, i) => { if (t.items[i].role === 'c') { const food = byName[x.name]; let g = x.g * f2; g = g >= 40 ? Math.round(g / 5) * 5 : Math.round(g); Object.assign(x, foodMacro(food, g)); } });
       }
     }
+    // faltou caloria (ex.: ganhar massa): aumenta o carboidrato e depois completa com azeite
+    if (!carbTarget) {
+      const t4 = sum(items);
+      if (t4.kcal < kcalTarget * 0.88) {
+        const cIdx = items.map((x, i) => i).filter(i => t.items[i].role === 'c');
+        const cK = cIdx.reduce((a, i) => a + items[i].kcal, 0);
+        if (cK > 0) { const f4 = Math.min(1 + (kcalTarget * 0.95 - t4.kcal) / cK, 2); cIdx.forEach(i => { const food = byName[items[i].name]; let g = Math.min(items[i].g * f4, t.items[i].g * 3, 600); g = g >= 40 ? Math.round(g / 5) * 5 : Math.round(g); Object.assign(items[i], foodMacro(food, g)); }); }
+        const t5 = sum(items);
+        if (t5.kcal < kcalTarget * 0.88) { const az = byName['Azeite de oliva']; const add = Math.round(clamp((kcalTarget * 0.95 - t5.kcal) / 8.84, 0, 20)); if (add >= 3) { const ex = items.find(x => x.name === az.name); if (ex) Object.assign(ex, foodMacro(az, ex.g + add)); else items.push(foodMacro(az, add)); } }
+      }
+    }
     // dieta com teto de carboidrato: corta o carbo e completa com gordura boa
     if (carbTarget) {
       const t2 = sum(items);
@@ -513,7 +527,7 @@
       });
       days.push(meals);
     }
-    return { weekStart: mondayOf(dkey()), createdAt: Date.now(), by: 'offline', kcal: m.kcal, protein: m.protein, days };
+    return { weekStart: mondayOf(dkey()), createdAt: Date.now(), by: 'offline', sig: dietSig(p), kcal: m.kcal, protein: m.protein, days };
   }
   function swapMeal(menu, di, mi, p) {
     const m = metrics(p);
@@ -631,7 +645,7 @@
     const keys = Object.keys(all).filter(k => k < before && all[k].workout && all[k].workout.exercises).sort().reverse();
     for (const k of keys) {
       const ex = all[k].workout.exercises.find(e => e.exId === exId);
-      if (ex && !all[k].workout.light && ex.sets.some(s => s.done && +s.kg > 0)) return { date: k, sets: ex.sets, reps: ex.reps };
+      if (ex && ex.sets.some(s => s.done && +s.kg > 0)) { const ld = +all[k].workout.load || 1; return { date: k, sets: ld === 1 ? ex.sets : ex.sets.map(s => Object.assign({}, s, { kg: +s.kg > 0 ? Math.round(s.kg / ld * 2) / 2 : s.kg })), reps: ex.reps, light: ld < 1 }; }
     }
     return null;
   }
@@ -723,7 +737,7 @@
       pool.sort((a, b) => sum(scaleTemplate(b, target, protTarget)).p - sum(scaleTemplate(a, target, protTarget)).p);
       if (pool[0]) t = pool[Math.floor(Math.random() * Math.min(2, pool.length))];
     }
-    const meal = t ? buildMeal(scaleTemplate(t, target, protTarget), { name: t.name, slot, slotLabel: label }) : null;
+    const meal = t ? buildMeal(scaleTemplate(t, target, protTarget, m.carbMax ? Math.max(5, m.carb - tot.c) : null), { name: t.name, slot, slotLabel: label }) : null;
     const waterLeft = Math.max(0, m.waterMl - (waterMl || 0));
     let drink;
     if (waterLeft > 800) drink = { name: 'Água', why: 'Faltam ' + (Math.round(waterLeft / 100) / 10) + ' L para a meta de hoje. Beba 1 copo agora.' };
@@ -737,7 +751,7 @@
 
   // itens que ferem as restrições do usuário
   function violations(items, p) {
-    return (items || []).filter(x => { const f = byName[x.name] || guessFood(x.name); return blocked({ name: x.name, tags: f ? f.tags : '' }, p.restrictions || []); });
+    return (items || []).filter(x => { const f = byName[x.name] || guessFood(x.name); if (p.vegetarian && MEAT.test(norm(x.name + ' ' + (f ? f.tags : '')))) return true; return blocked({ name: x.name, tags: f ? f.tags : '' }, p.restrictions || []); });
   }
 
   // ---------- IA (Claude, pela conta do próprio usuário) ----------
@@ -807,7 +821,7 @@ Responda SOMENTE com JSON: {"name":"nome do prato","items":[{"name":"Peito de fr
       const out = await this.sample.json(prompt, { onText, cache: false, task: 'recommend' });
       if (!out || !Array.isArray(out.items)) throw { code: 'invalid_json' };
       const items = out.items.map(x => ({ name: String(x.name), g: r0(+x.g || 0), kcal: r0(+x.kcal || 0), p: r1(+x.p || 0), c: r1(+x.c || 0), f: r1(+x.f || 0), group: x.group || 'outro', gi: ['B', 'M', 'A'].includes(x.gi) ? x.gi : 'M' }));
-      if (violations(items, p).length) throw { code: 'invalid_json' };
+      if (violations(items, p).length || (m.carbMax && sum(items).c > Math.max(15, m.carb - tot.c) * 1.2)) throw { code: 'invalid_json' };
       return { meal: buildMeal(items, { name: String(out.name || 'Sugestão') }), drink: { name: String(out.drink?.name || 'Água'), why: String(out.drink?.why || '') }, why: String(out.why || ''), avoid: String(out.avoid || '') };
     },
     async menu(p, onText) {
@@ -828,9 +842,9 @@ São 7 dias, cada um com ${slots.length} refeições na ordem acima. group: veg,
         const items = (meal.items || []).map(x => ({ name: String(x.name), g: r0(+x.g || 0), kcal: r0(+x.kcal || 0), p: r1(+x.p || 0), c: r1(+x.c || 0), f: r1(+x.f || 0), group: x.group || (guessFood(x.name) || {}).group || 'outro', gi: x.gi || (guessFood(x.name) || {}).gi || 'M' }));
         return buildMeal(items, { name: String(meal.name || 'Refeição'), slot: slots[i][0], slotLabel: slots[i][1] });
       }));
-      const okDays = days.every(d => { const t = sum(d).kcal; return t >= m.kcal * 0.8 && t <= m.kcal * 1.2 && !violations(d.flatMap(x => x.items), p).length; });
+      const okDays = days.every(d => { const t = sum(d).kcal; return t >= m.kcal * 0.8 && t <= m.kcal * 1.2 && (!m.carbMax || sum(d).c <= m.carbMax * 1.15) && !violations(d.flatMap(x => x.items), p).length; });
       if (!okDays) throw { code: 'invalid_json' };
-      return { weekStart: mondayOf(dkey()), createdAt: Date.now(), by: 'claude', kcal: m.kcal, protein: m.protein, days };
+      return { weekStart: mondayOf(dkey()), createdAt: Date.now(), by: 'claude', sig: dietSig(p), kcal: m.kcal, protein: m.protein, days };
     },
     async adaptPlan(p, plan, onText) {
       const all = Store.allDays();
@@ -875,5 +889,5 @@ Responda SOMENTE com JSON: {"split":"nome da divisão","notes":"2 a 4 frases em 
     return out;
   }
 
-  window.MF = { safety, cardioFor, startLoad, violations, mergeDay, parseText, recommend, Store, Photos, AI, shrink, metrics, foodMacro, sum, guessFood, glycemic, plate, plateVerdict, buildMeal, tipFor, generateMenu, swapMeal, shoppingList, slotsFor, makePlan, scheduleMap, phase, repsFor, suggestLoad, loadHistory, healthFlags, dkey, parseD, addDays, uid, r0, r1, clamp, WD, WDL, fmtD, mondayOf, monthOf, norm, blocked };
+  window.MF = { dietSig, safety, cardioFor, startLoad, violations, mergeDay, parseText, recommend, Store, Photos, AI, shrink, metrics, foodMacro, sum, guessFood, glycemic, plate, plateVerdict, buildMeal, tipFor, generateMenu, swapMeal, shoppingList, slotsFor, makePlan, scheduleMap, phase, repsFor, suggestLoad, loadHistory, healthFlags, dkey, parseD, addDays, uid, r0, r1, clamp, WD, WDL, fmtD, mondayOf, monthOf, norm, blocked };
 })();

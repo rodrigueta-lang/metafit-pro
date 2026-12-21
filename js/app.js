@@ -328,7 +328,7 @@
       const prof = Object.assign({}, Store.S.profile, fields, { goalRate: goal.rate, cardioMin: Math.min(30, goal.cardio < 20 ? 20 : goal.cardio), startWeight: S.evo.some(e => !e.deleted && +e.weight) ? Store.S.profile.startWeight : f.weight });
       Store.set('profile', prof);
       if (prof.name) Store.renameProfile(Store.pid, prof.name);
-      Store.set('plan', M.makePlan(prof));
+      Store.set('plan', Object.assign(M.makePlan(prof), Store.S.plan && Store.S.plan.createdAt ? { createdAt: Store.S.plan.createdAt } : {}));
       if (Store.S.menu) { Store.set('menu', M.generateMenu(prof)); Store.set('shop', { checked: {}, extra: (Store.S.shop || {}).extra || [] }); }
       Store.update('settings', s => Object.assign({}, s, { wizardDone: true, onboarded: true }));
       toast('Plano montado para: ' + goal.label + '.');
@@ -408,7 +408,7 @@
     const left = m.kcal - tot.kcal;
     return html`<div>
       <${Title} sub=${WDL[wd] + ', ' + fmtD(k)} right=${html`<${Btn} kind="hot" onClick=${() => go('comida', { scan: true })}><${I} n="Camera" s=${18} />Escanear prato</${Btn}>`}>${p.name ? 'Olá, ' + p.name : 'Seu dia'}</${Title}>
-      ${!S.settings.onboarded ? html`<${Card} className="mb-4 welcome"><div className="flex gap-3 items-start"><${I} n="Sparkles" s=${26} className="text-pri" /><div className="flex-1"><b>Bem-vindo ao MetaFit Pro.</b><p className="mt-1">Responda 5 perguntas rápidas (peso, altura, objetivo, experiência e dias de academia) para o app calcular suas metas e montar o treino. Depois confira no Perfil o que você come e não come.</p><div className="flex gap-2 mt-3 flex-wrap"><${Btn} onClick=${() => go('perfil', { wizard: true })}>Montar meu plano</${Btn}><${Btn} kind="ghost" onClick=${() => Store.update('settings', s => Object.assign({}, s, { onboarded: true }))}>Agora não</${Btn}></div></div></div></${Card}>` : null}
+      ${!S.settings.onboarded ? html`<${Card} className="mb-4 welcome"><div className="flex gap-3 items-start"><${I} n="Sparkles" s=${26} className="text-pri" /><div className="flex-1"><b>Bem-vindo ao MetaFit Pro.</b><p className="mt-1">Responda 7 perguntas rápidas (peso, altura, objetivo, dieta, o que você come, experiência e dias de academia) para o app calcular suas metas, montar o cardápio e o treino.</p><div className="flex gap-2 mt-3 flex-wrap"><${Btn} onClick=${() => go('perfil', { wizard: true })}>Montar meu plano</${Btn}><${Btn} kind="ghost" onClick=${() => Store.update('settings', s => Object.assign({}, s, { onboarded: true }))}>Agora não</${Btn}></div></div></div></${Card}>` : null}
       <section className="board mb-4" aria-label="Placar do dia">
         <div className="board-grid">
           <div>
@@ -642,7 +642,9 @@
     };
     const dayTot = menu ? M.sum(menu.days[di] || []) : null;
     const groups = useMemo(() => menu ? M.shoppingList(menu) : {}, [menu]);
+    const stale = menu && (menu.sig ? menu.sig !== M.dietSig(p) : ((p.diet && p.diet !== 'equilibrada') || p.vegetarian));
     return html`<div>
+      ${stale ? html`<div className="warn-box mb-4 flex items-center justify-between gap-2 flex-wrap"><span>Você mudou a dieta ou o que come. Este cardápio é do jeito antigo.</span><${Btn} kind="hot" onClick=${genOffline}><${I} n="RefreshCw" s=${16} />Refazer cardápio</${Btn}></div>` : null}
       <${Title} sub=${'Meta: ' + m.kcal + ' kcal e ' + m.protein + ' g de proteína por dia, respeitando o que você come e não come'} right=${html`<div className="flex gap-2 flex-wrap">${menu ? html`<${Btn} kind="soft" onClick=${() => setShop(true)}><${I} n="ShoppingCart" s=${18} />Lista de compras</${Btn}>` : null}</div>`}>Cardápio da semana</${Title}>
       <${Card} className="mb-4">
         <div className="flex gap-2 flex-wrap items-center">
@@ -713,7 +715,7 @@
         if (!(await ask('Você tem um treino em andamento hoje (' + day.workout.name + '). Trocar por outro apaga as séries anotadas. Continuar?', 'Trocar treino'))) { setView('live'); return; }
       }
       const d = plan.days[idx];
-      const w = { name: d.name, planIdx: idx, startedAt: Date.now(), done: false, light: !!ph.light, cardioMin: 0, exercises: d.exercises.map(e => { const sets = Math.max(1, e.sets + ph.setsAdd); const sug = M.suggestLoad(e.exId, M.repsFor(e.reps, ph, e.exId), k); const st = sug ? null : M.startLoad(e.exId, p); return { exId: e.exId, rest: e.rest, reps: M.repsFor(e.reps, ph, e.exId), sets: Array.from({ length: sets }, () => ({ kg: sug ? r1(sug.next * ph.load) : st && st.kg ? r1(st.kg * ph.load) : '', reps: '', done: false })) }; }) };
+      const w = { name: d.name, planIdx: idx, startedAt: Date.now(), done: false, light: !!ph.light, load: ph.load, cardioMin: 0, exercises: d.exercises.map(e => { const sets = Math.max(1, e.sets + ph.setsAdd); const sug = M.suggestLoad(e.exId, M.repsFor(e.reps, ph, e.exId), k); const st = sug ? null : M.startLoad(e.exId, p); return { exId: e.exId, rest: e.rest, reps: M.repsFor(e.reps, ph, e.exId), sets: Array.from({ length: sets }, () => ({ kg: sug ? r1(sug.next * ph.load) : st && st.kg ? r1(st.kg * ph.load) : '', reps: '', done: false })) }; }) };
       Store.setDay(k, x => Object.assign({}, x, { workout: w }));
       setView('live');
     }
@@ -970,7 +972,7 @@
     const [tab, setTab] = useState('bio');
     const [wiz, setWiz] = useState(!!(params && params.wizard));
     const set = (k, v) => Store.set('profile', Object.assign({}, Store.S.profile, { [k]: v }));
-    const rebuild = async () => { if (Store.S.plan && Store.S.plan.by === 'claude' && !(await ask('Seu treino foi adaptado pelo Claude. Remontar a divisão com a nova configuração? (O histórico de cargas continua salvo.)', 'Remontar'))) return; Store.set('plan', M.makePlan(Store.S.profile)); };
+    const rebuild = async () => { if (Store.S.plan && Store.S.plan.by === 'claude' && !(await ask('Seu treino foi adaptado pelo Claude. Remontar a divisão com a nova configuração? (O histórico de cargas continua salvo.)', 'Remontar'))) return; Store.set('plan', Object.assign(M.makePlan(Store.S.profile), Store.S.plan && Store.S.plan.createdAt ? { createdAt: Store.S.plan.createdAt } : {})); };
     const setGym = days => { Store.set('profile', Object.assign({}, Store.S.profile, { gymDays: days })); rebuild(); };
     useEffect(() => { if (!S.settings.onboarded) Store.update('settings', s => Object.assign({}, s, { onboarded: true })); }, []);
     return html`<div>
@@ -997,14 +999,14 @@
         </div></${Card}>
         <${Card} className="hero">
           <h2 className="h2">Suas metas calculadas</h2>
-          <div className="grid grid-cols-2 gap-3 mt-3">${[['IMC', m.imc, m.imcLabel], ['TMB (repouso)', m.tmb + ' kcal', 'Mifflin-St Jeor'], ['Gasto diário', m.tdee + ' kcal', 'com atividade'], ['Meta calórica', m.kcal + ' kcal', 'déficit de ' + m.deficit + ' kcal'], ['Proteína', m.protein + ' g', p.proteinPerKg + ' g/kg'], ['Carbo / Gordura', m.carb + ' g / ' + m.fat + ' g', 'restante das calorias'], ['Água', p.waterL + ' L', 'por dia'], ['Perda estimada', '≈' + m.weeklyLoss + ' kg/sem', 'se seguir a meta']].map(([l, v, s]) => html`<div key=${l} className="stat"><span>${l}</span><b>${v}</b><small>${s}</small></div>`)}</div>
+          <div className="grid grid-cols-2 gap-3 mt-3">${[['IMC', m.imc, m.imcLabel], ['TMB (repouso)', m.tmb + ' kcal', 'Mifflin-St Jeor'], ['Gasto diário', m.tdee + ' kcal', 'com atividade'], ['Meta calórica', m.kcal + ' kcal', 'déficit de ' + m.deficit + ' kcal'], ['Proteína', m.protein + ' g', p.proteinPerKg + ' g/kg'], ['Carbo / Gordura', m.carb + ' g / ' + m.fat + ' g', 'restante das calorias'], ['Água', m.waterL + ' L', 'por dia'], ['Perda estimada', '≈' + m.weeklyLoss + ' kg/sem', 'se seguir a meta']].map(([l, v, s]) => html`<div key=${l} className="stat"><span>${l}</span><b>${v}</b><small>${s}</small></div>`)}</div>
           <p className="text-sm mt-3">Estimativas para orientação. Com glicemia ou pressão alteradas, ajuste o plano com seu médico.</p>
         </${Card}></div>` : null}
       ${tab === 'food' ? html`<div className="grid gap-4 lg:grid-cols-2">
         <${Card}><${TagEditor} label="Alimentos favoritos" hint="O cardápio prioriza estes." values=${p.favorites} suggestions=${D.FAV_SUGGEST} onChange=${v => set('favorites', v)} /></${Card}>
         <${Card}><${TagEditor} label="Restrições e alimentos que NÃO como" hint="Nunca entram no cardápio. O scanner avisa se aparecerem." values=${p.restrictions} suggestions=${D.RESTR_SUGGEST} onChange=${v => set('restrictions', v)} /></${Card}>
-        <${Card}><${Field} as="div" label="Dieta"><select className="inp" value=${p.diet || 'equilibrada'} onChange=${e => set('diet', e.target.value)}>${Object.entries(D.DIETS).map(([k, d]) => html`<option key=${k} value=${k}>${d.label}</option>`)}</select></${Field}>
-          <label className="check mt-3"><input type="checkbox" checked=${!!p.vegetarian} onChange=${e => set('vegetarian', e.target.checked)} /> Vegetariano</label>
+        <${Card}><${Field} as="div" label="Dieta"><select className="inp" value=${p.diet || 'equilibrada'} onChange=${e => { set('diet', e.target.value); if (Store.S.menu) setTimeout(() => Store.set('menu', M.generateMenu(Store.S.profile)), 0); }}>${Object.entries(D.DIETS).map(([k, d]) => html`<option key=${k} value=${k}>${d.label}</option>`)}</select></${Field}>
+          <label className="check mt-3"><input type="checkbox" checked=${!!p.vegetarian} onChange=${e => { set('vegetarian', e.target.checked); if (Store.S.menu) setTimeout(() => Store.set('menu', M.generateMenu(Store.S.profile)), 0); }} /> Vegetariano</label>
           ${m.warn.map((w, i) => html`<p key=${i} className="warn-box text-sm mt-2">${w}</p>`)}
           <p className="muted text-sm mt-2">Remédios, gestação e rins: em "Refazer questionário".</p></${Card}>
         <${Card}><${Field} as="div" label="Refeições por dia"><${Seg} options=${[[3, '3'], [4, '4'], [5, '5']]} value=${p.mealsPerDay} onChange=${v => set('mealsPerDay', v)} /></${Field}>
