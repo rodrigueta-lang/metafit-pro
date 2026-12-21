@@ -1,6 +1,6 @@
 /* MetaFit Pro — motor: armazenamento, sincronização, cálculos, cardápio, treino e IA */
 (function () {
-  const { FOODS, byName, TEMPLATES, EXERCISES, DAYS, SPLITS, GOALS, BEGINNER_SWAP, portionsFor } = window.MF_DATA;
+  const { DIETS, FOODS, byName, TEMPLATES, EXERCISES, DAYS, SPLITS, GOALS, BEGINNER_SWAP, portionsFor } = window.MF_DATA;
   const KEYS = ['profile', 'menu', 'plan', 'favs', 'shop', 'evo', 'settings'];
   const LS = window.MF_LS || 'metafit:';
 
@@ -23,7 +23,7 @@
   const defaults = () => ({
     profile: {
       name: '', weight: 101, height: 170, age: 35, sex: 'm', activity: 1.375, goalRate: 0.75,
-      proteinPerKg: 1.8, waterL: 3.0, favorites: ['frango', 'ovos', 'arroz', 'feijão', 'carne moída', 'salada'],
+      proteinPerKg: 1.8, waterL: 0, diet: 'equilibrada', vegetarian: false, meds: [], pregnant: false, kidney: false, favorites: ['frango', 'ovos', 'arroz', 'feijão', 'carne moída', 'salada'],
       restrictions: [], mealsPerDay: 4, cookTime: 'rapido', gymDays: [1, 3, 5], workoutMin: 60, cardioMin: 20,
       startWeight: 101, goalWeight: 85, goal: 'gordura', level: 'iniciante',
     },
@@ -273,24 +273,58 @@
   }
 
   // ---------- cálculos ----------
+  // segurança: o que cada condição de saúde muda no plano
+  function safety(p) {
+    const meds = p.meds || [], warn = [];
+    let diet = DIETS[p.diet] ? p.diet : 'equilibrada';
+    const hypo = meds.includes('insulina') || meds.includes('sulfonilureia');
+    const preg = p.sex === 'f' && !!p.pregnant, minor = (+p.age || 30) < 18;
+    if (preg && diet !== 'equilibrada') { diet = 'equilibrada'; warn.push('Na gestação e na amamentação o app usa a dieta equilibrada e não corta calorias. Siga o seu obstetra.'); }
+    else if (preg) warn.push('Na gestação e na amamentação o app não corta calorias. Siga o seu obstetra.');
+    if (minor) warn.push('Para menores de 18 anos o app não corta calorias. Procure um nutricionista.');
+    if (diet === 'keto' && (meds.includes('sglt2') || meds.includes('insulina') || p.kidney)) { diet = 'lc'; warn.push('Cetogênica bloqueada para a sua condição (remédio ou rins): usamos low carb. Só faça cetogênica com acompanhamento médico.'); }
+    if (p.kidney && (diet === 'lc' || diet === 'keto')) warn.push('Com doença nos rins, a proteína fica mais baixa. Confirme a dieta com seu nefrologista.');
+    if (hypo) warn.push('Você usa insulina ou remédio que baixa o açúcar (glibenclamida, glimepirida, gliclazida). Comer menos pode causar hipoglicemia: fale com seu médico para ajustar a dose ANTES de começar.');
+    if (meds.includes('sglt2') && diet !== 'equilibrada') warn.push('Dapagliflozina ou empagliflozina com pouco carboidrato pode causar cetoacidose. Só faça low carb com o seu médico sabendo.');
+    if (diet === 'keto') warn.push('Primeiras 2 semanas na cetogênica: capriche na água, no sal (caldo de carne/legumes), em folhas verdes e abacate para evitar dor de cabeça e cansaço.');
+    return { diet, warn, hypo, preg, minor };
+  }
   function metrics(p) {
-    const w = +p.weight || 0, h = +p.height || 1, a = +p.age || 30;
-    const imc = w / Math.pow(h / 100, 2);
+    const w = +p.weight || 0, h = +p.height || 1, a = +p.age || 30, hm = h / 100;
+    const imc = w / (hm * hm);
+    const sf = safety(p);
     const tmb = 10 * w + 6.25 * h - 5 * a + (p.sex === 'f' ? -161 : 5);
     const tdee = tmb * (+p.activity || 1.2);
-    const wantedDef = (+p.goalRate || 0) * 7700 / 7;
-    const maxDef = tdee * 0.25;
-    const floor = p.sex === 'f' ? 1200 : 1500;
-    let kcal = tdee - Math.min(wantedDef, maxDef);
-    kcal = Math.max(kcal, floor);
+    const goal = GOALS[p.goal] || {};
+    const ideal = 22 * hm * hm;
+    const adj = imc >= 30 ? ideal + 0.25 * (w - ideal) : w; // peso ajustado para obesidade
+    let kcal;
+    if (sf.preg || sf.minor) kcal = tdee;
+    else if (goal.surplus) kcal = tdee * (1 + goal.surplus);
+    else {
+      const wantedDef = (+p.goalRate || 0) * 7700 / 7;
+      const maxDef = tdee * (sf.hypo ? 0.15 : 0.25);
+      const floor = (p.sex === 'f' ? 1200 : 1500) + (sf.hypo ? 200 : 0);
+      kcal = Math.max(tdee - Math.min(wantedDef, maxDef), Math.min(floor, tdee));
+    }
     kcal = Math.round(kcal / 10) * 10;
-    const protein = Math.round(w * (+p.proteinPerKg || 1.8));
-    const fat = Math.round(kcal * 0.27 / 9);
-    const carb = Math.max(50, Math.round((kcal - protein * 4 - fat * 9) / 4));
+    const ppk = p.kidney ? 0.8 : (+p.proteinPerKg || 1.8);
+    const protein = Math.round(Math.min(adj * ppk, kcal * 0.35 / 4));
+    const D = DIETS[sf.diet] || {};
+    let fat, carb;
+    if (D.cMax) {
+      carb = clamp(Math.round((kcal - protein * 4 - kcal * 0.3) / 4), D.cMin || 20, D.cMax);
+      fat = Math.round((kcal - protein * 4 - carb * 4) / 9);
+    } else {
+      fat = Math.round(kcal * 0.28 / 9);
+      carb = Math.max(100, Math.round((kcal - protein * 4 - fat * 9) / 4));
+    }
     const deficit = Math.round(tdee - kcal);
     let imcLabel = 'Peso normal';
     if (imc < 18.5) imcLabel = 'Abaixo do peso'; else if (imc >= 40) imcLabel = 'Obesidade grau III'; else if (imc >= 35) imcLabel = 'Obesidade grau II'; else if (imc >= 30) imcLabel = 'Obesidade grau I'; else if (imc >= 25) imcLabel = 'Sobrepeso';
-    return { imc: r1(imc), imcLabel, tmb: r0(tmb), tdee: r0(tdee), kcal, protein, fat, carb, deficit, waterMl: Math.round((+p.waterL || 3) * 1000), weeklyLoss: r1(deficit * 7 / 7700) };
+    const autoWater = clamp(Math.round(35 * adj / 100) * 100, 2000, 4000) + (sf.diet === 'keto' ? 500 : 0);
+    const waterMl = +p.waterL > 0 ? Math.round(+p.waterL * 1000) : autoWater;
+    return { imc: r1(imc), imcLabel, tmb: r0(tmb), tdee: r0(tdee), kcal, protein, fat, carb, carbMax: D.cMax || null, diet: sf.diet, dietLabel: (DIETS[sf.diet] || {}).label, warn: sf.warn, deficit, waterMl, waterL: r1(waterMl / 1000), weeklyLoss: r1(Math.max(0, deficit) * 7 / 7700) };
   }
 
   const GIV = { B: 1, M: 2, A: 3 };
@@ -308,25 +342,21 @@
     return best;
   }
   // Impacto glicêmico estimado pela carga de carboidrato, IG e "freios" (fibra, proteína, gordura)
+  // carga glicêmica da refeição (IG × carboidrato / 100), ajustada por fibra/proteína
+  const GIN = { B: 40, M: 60, A: 80 };
   function glycemic(items) {
-    let cw = 0, giw = 0, vegG = 0, prot = 0, fat = 0;
+    let cg = 0, vegG = 0, prot = 0;
     items.forEach(x => {
       const f = x.gi ? x : guessFood(x.name) || {};
       const gi = x.gi || f.gi || 'M';
-      const c = +x.c || 0;
-      cw += c; giw += c * GIV[gi];
+      cg += (+x.c || 0) * (GIN[gi] || 60) / 100;
       if ((x.group || f.group) === 'veg') vegG += +x.g || 0;
-      prot += +x.p || 0; fat += +x.f || 0;
+      prot += +x.p || 0;
     });
-    if (cw < 15) return 'Baixo';
-    let score = giw / cw;
-    if (cw > 70) score += 0.6; else if (cw > 45) score += 0.3;
-    if (vegG >= 100) score -= 0.4;
-    if (prot >= 25) score -= 0.3;
-    if (fat >= 12) score -= 0.15;
-    return score >= 2.3 ? 'Alto' : score >= 1.6 ? 'Médio' : 'Baixo';
+    if (vegG >= 100) cg *= 0.85;
+    if (prot >= 25) cg *= 0.9;
+    return cg < 11 ? 'Baixo' : cg < 20 ? 'Médio' : 'Alto';
   }
-  // Proporção do prato (por volume aproximado em gramas)
   function plate(items) {
     let veg = 0, prot = 0, carb = 0, other = 0;
     items.forEach(x => {
@@ -337,18 +367,21 @@
     const t = veg + prot + carb + other || 1;
     return { veg: r0(veg / t * 100), prot: r0(prot / t * 100), carb: r0(carb / t * 100), outros: r0(other / t * 100) };
   }
+  const curDiet = () => { try { return safety(Store.S.profile).diet; } catch (e) { return 'equilibrada'; } };
+  const isLC = d => d === 'lc' || d === 'keto';
   function plateVerdict(pl) {
-    const ok = pl.veg >= 40 && pl.prot >= 18 && pl.prot <= 40 && pl.carb <= 35;
+    const lc = isLC(curDiet()), cMax = lc ? 15 : 35;
+    const ok = pl.veg >= 40 && pl.prot >= 18 && pl.prot <= 45 && pl.carb <= cMax;
     const tips = [];
     if (pl.veg < 40) tips.push('mais vegetais (meta 50%)');
     if (pl.prot < 18) tips.push('mais proteína (meta 25%)');
-    if (pl.carb > 35) tips.push('menos carboidrato (meta 25%)');
+    if (pl.carb > cMax) tips.push(lc ? 'menos carboidrato (na low carb, até 10–15% do prato)' : 'menos carboidrato (meta 25%)');
     return { ok, text: ok ? 'Prato equilibrado: bateu o método do prato.' : 'Ajuste: ' + tips.join(', ') + '.' };
   }
   function tipFor(meal) {
     const t = [];
     if (meal.p >= 30) t.push('Bom aporte proteico'); else t.push('Proteína baixa: some um ovo, frango ou iogurte');
-    if (meal.gi === 'Alto') t.push('troque parte do carboidrato por legumes ou feijão para segurar a glicemia');
+    if (meal.gi === 'Alto') t.push(isLC(curDiet()) ? 'troque o carboidrato por legumes, folhas ou arroz de couve-flor' : 'troque parte do carboidrato por legumes ou feijão para segurar a glicemia');
     else if ((meal.plate || {}).veg < 30) t.push('adicione folhas verdes antes do prato para segurar a glicemia');
     else t.push('boa escolha para a glicemia');
     return t.join(', ') + '.';
@@ -381,7 +414,17 @@
       return hay.includes(n) || n.split(' ').every(w => w.length > 2 && hay.includes(w));
     });
   }
-  function tplAllowed(t, p) { return t.items.every(it => byName[it.food] && !blocked(byName[it.food], p.restrictions || [])); }
+  const MEAT = /frango|carne|porco|peixe|frutos do mar|embutido|bacon|sardinha/;
+  const tplCarb = t => t.items.reduce((a, it) => a + (byName[it.food] ? byName[it.food].c * it.g / 100 : 0), 0);
+  function tplAllowed(t, p) {
+    if (!t.items.every(it => byName[it.food] && !blocked(byName[it.food], p.restrictions || []))) return false;
+    if (p.vegetarian && t.items.some(it => MEAT.test(norm(byName[it.food].tags)))) return false;
+    const d = safety(p).diet;
+    if (t.lcOnly && d === 'equilibrada') return false;
+    if (d === 'lc' && tplCarb(t) > 25) return false;
+    if (d === 'keto' && tplCarb(t) > 10) return false;
+    return true;
+  }
   function tplScore(t, p) {
     const favs = (p.favorites || []).map(norm);
     let s = 0;
@@ -390,16 +433,24 @@
     if (p.cookTime === 'elaborado' && t.time === 'e') s += 1;
     return s;
   }
-  function scaleTemplate(t, kcalTarget, protTarget) {
+  function scaleTemplate(t, kcalTarget, protTarget, carbTarget) {
     let fixed = 0, scal = 0, pScal = 0, pFix = 0;
     t.items.forEach(it => { const f = byName[it.food]; const m = foodMacro(f, it.g); if (it.role === 'x') { fixed += m.kcal; pFix += m.p; } else { scal += m.kcal; if (it.role === 'p') pScal += m.p; } });
     let s = scal > 0 ? clamp((kcalTarget - fixed) / scal, 0.5, 2.2) : 1;
     // garante proteína mínima escalando a parte proteica separadamente
     let sp = s;
     if (protTarget && pScal > 0 && pFix + pScal * s < protTarget * 0.85) sp = clamp((protTarget * 0.9 - pFix) / pScal, s, 2);
+    else if (protTarget && pScal > 0 && pFix + pScal * s > protTarget * 1.25) sp = clamp((protTarget * 1.1 - pFix) / pScal, 0.5, s);
+    // proteína reduzida: a diferença de calorias vai para o carboidrato (sem dieta low carb)
+    let sc = Math.min(s, 1.5);
+    if (sp < s && !carbTarget) {
+      let pK = 0, cK0 = 0;
+      t.items.forEach(it => { const m = foodMacro(byName[it.food], it.g); if (it.role === 'p') pK += m.kcal; else if (it.role === 'c') cK0 += m.kcal; });
+      if (cK0 > 0) sc = clamp(s + (s - sp) * pK / cK0, s, 1.8);
+    }
     const items = t.items.map(it => {
       const f = byName[it.food];
-      const k = it.role === 'x' ? 1 : it.role === 'p' ? sp : s;
+      const k = it.role === 'x' ? 1 : it.role === 'p' ? sp : sc;
       let g = Math.min(it.g * k, it.g * 2, f.group === 'prot' || f.group === 'lat' ? Math.max(it.g, 250) : 400);
       g = g >= 40 ? Math.round(g / 5) * 5 : Math.round(g);
       return foodMacro(f, g);
@@ -415,16 +466,35 @@
         items.forEach((x, i) => { if (t.items[i].role === 'c') { const food = byName[x.name]; let g = x.g * f2; g = g >= 40 ? Math.round(g / 5) * 5 : Math.round(g); Object.assign(x, foodMacro(food, g)); } });
       }
     }
+    // dieta com teto de carboidrato: corta o carbo e completa com gordura boa
+    if (carbTarget) {
+      const t2 = sum(items);
+      if (t2.c > carbTarget * 1.1) {
+        const cIdx = items.map((x, i) => i).filter(i => t.items[i].role === 'c');
+        const cC = cIdx.reduce((a, i) => a + items[i].c, 0);
+        if (cC > 0) { const f3 = clamp(1 - (t2.c - carbTarget) / cC, 0.2, 1); cIdx.forEach(i => { const food = byName[items[i].name]; let g = items[i].g * f3; g = g >= 40 ? Math.round(g / 5) * 5 : Math.round(g); Object.assign(items[i], foodMacro(food, g)); }); }
+      }
+      const t3 = sum(items);
+      if (t3.kcal < kcalTarget * 0.88) {
+        const az = byName['Azeite de oliva'];
+        const add = Math.round(clamp((kcalTarget * 0.95 - t3.kcal) / 8.84, 0, 30));
+        if (add >= 3) { const ex = items.find(x => x.name === az.name); if (ex) Object.assign(ex, foodMacro(az, Math.min(ex.g + add, 30))); else items.push(foodMacro(az, add)); }
+      }
+    }
     return items;
   }
   function pickTemplate(slot, p, used, exclude) {
-    const pool = (TEMPLATES[slot] || []).filter(t => tplAllowed(t, p) && t.id !== exclude);
+    let pool = (TEMPLATES[slot] || []).filter(t => tplAllowed(t, p) && t.id !== exclude);
+    // dieta muito restrita sem opção: relaxa um nível (o carbo é cortado na escala)
+    const down = { keto: 'lc', lc: 'lc_mod' };
+    let d = safety(p).diet;
+    while (!pool.length && down[d]) { d = down[d]; const p2 = Object.assign({}, p, { diet: d }); pool = (TEMPLATES[slot] || []).filter(t => tplAllowed(t, p2) && t.id !== exclude); }
     if (!pool.length) return null;
     const ranked = pool.map(t => ({ t, s: tplScore(t, p) - (used[t.id] || 0) * 3 + Math.random() * 2.5 })).sort((a, b) => b.s - a.s);
     return ranked[0].t;
   }
-  function makeMealFromTpl(t, slotLabel, slot, kcal, prot) {
-    const items = scaleTemplate(t, kcal, prot);
+  function makeMealFromTpl(t, slotLabel, slot, kcal, prot, carb) {
+    const items = scaleTemplate(t, kcal, prot, carb);
     return buildMeal(items, { name: t.name, slot, slotLabel, tplId: t.id, time: undefined });
   }
   function slotsFor(p) { return SLOT_SPLIT[p.mealsPerDay] || SLOT_SPLIT[4]; }
@@ -439,7 +509,7 @@
         const t = pickTemplate(slot, p, used);
         if (!t) { meals.push({ id: uid(), slot, slotLabel: label, name: 'Sem opção compatível com as restrições', items: [], kcal: 0, p: 0, c: 0, f: 0, gi: 'Baixo', plate: { veg: 0, prot: 0, carb: 0, outros: 0 }, tip: 'Revise as restrições no perfil.' }); return; }
         used[t.id] = (used[t.id] || 0) + 1;
-        meals.push(makeMealFromTpl(t, label, slot, m.kcal * share, m.protein * share));
+        meals.push(makeMealFromTpl(t, label, slot, m.kcal * share, m.protein * share, m.carbMax ? m.carb * share : null));
       });
       days.push(meals);
     }
@@ -453,7 +523,7 @@
     menu.days.forEach(d => d.forEach(x => { if (x.tplId) used[x.tplId] = (used[x.tplId] || 0) + 1; }));
     const t = pickTemplate(old.slot, p, used, old.tplId);
     if (!t) return menu;
-    const nm = makeMealFromTpl(t, old.slotLabel, old.slot, m.kcal * share, m.protein * share);
+    const nm = makeMealFromTpl(t, old.slotLabel, old.slot, m.kcal * share, m.protein * share, m.carbMax ? m.carb * share : null);
     const days = menu.days.map((d, i) => i === di ? d.map((x, j) => j === mi ? nm : x) : d);
     return Object.assign({}, menu, { days });
   }
@@ -479,8 +549,15 @@
   }
 
   // ---------- treino ----------
+  const OBESE_SWAP = { 'afundo': 'leg-press', 'bulgaro': 'cadeira-extensora', 'mesa-flexora': 'cadeira-flexora', 'agachamento': 'agach-smith', 'terra-romeno': 'stiff' };
+  const SAFE_FILL = ['cadeira-extensora', 'cadeira-flexora', 'glute-maquina', 'abducao', 'panturrilha-sentado', 'remada-maquina', 'supino-maquina'];
+  const KEEP_REPS = new Set(['stiff', 'terra-romeno', 'agachamento', 'agach-smith']);
   function makePlan(p) {
-    const n = clamp((p.gymDays || []).length || 3, 1, 7);
+    const imc = (+p.weight || 80) / Math.pow((+p.height || 170) / 100, 2);
+    const careful = p.level === 'nunca' || p.level === 'iniciante' || imc >= 30;
+    let n = clamp((p.gymDays || []).length || 3, 1, 7);
+    const capped = careful && n > 4;
+    if (careful) n = Math.min(n, 4);
     const split = SPLITS[Math.min(n, 6)];
     const goal = GOALS[p.goal] || GOALS.gordura;
     const novice = p.level === 'nunca' || p.level === 'iniciante';
@@ -496,19 +573,36 @@
           if (sw) e.exId = sw;
         });
       }
+      // obesidade: tira exercícios instáveis e de impacto
+      if (imc >= 30) d.exercises.forEach(e => { if (OBESE_SWAP[e.exId]) e.exId = OBESE_SWAP[e.exId]; if (e.exId === 'prancha') e.reps = '15-30'; });
+      // sem exercício repetido no mesmo dia
+      const seen = new Set();
+      d.exercises = d.exercises.filter(e => {
+        if (!seen.has(e.exId)) { seen.add(e.exId); return true; }
+        const grp = (EXERCISES[e.exId] || {}).group;
+        const alt = SAFE_FILL.find(a => !seen.has(a) && EXERCISES[a] && (EXERCISES[a].group === grp || ['pernas', 'posterior', 'glúteo'].includes(grp) === ['pernas', 'posterior', 'glúteo'].includes(EXERCISES[a].group)));
+        if (alt) { e.exId = alt; seen.add(alt); return true; }
+        return false;
+      });
+      if (p.level === 'nunca') d.exercises = d.exercises.slice(0, 5);
       if (min <= 45) d.exercises = d.exercises.slice(0, 5);
       d.exercises.forEach(e => {
         const ex = EXERCISES[e.exId];
         if (min <= 45) e.sets = Math.min(e.sets, 3);
         if (min >= 90 && ex.type === 'c') e.sets += 1;
         if (p.level === 'nunca') e.sets = Math.min(e.sets, 3);
-        if (goal.reps && ex.group !== 'core') e.reps = goal.reps;
+        if (goal.reps && ex.group !== 'core') e.reps = KEEP_REPS.has(e.exId) ? '10-12' : goal.reps;
         e.rest = ex.type === 'c' ? goal.restC : goal.restI;
       });
     });
-    return { split: split.name, goal: p.goal || 'gordura', level: p.level || 'iniciante', days, createdAt: Date.now(), by: 'offline', notes: '' };
+    return { split: split.name, goal: p.goal || 'gordura', level: p.level || 'iniciante', days, createdAt: Date.now(), by: 'offline', notes: capped ? 'Para começar com segurança, montamos 4 treinos por semana. Nos outros dias, faça só caminhada ou bike leve.' : '' };
   }
   // qual treino cai em cada dia da semana
+  // cardio começa curto e sobe 5 min por semana até a meta (máx. 30)
+  function cardioFor(p, plan) {
+    const weeks = Math.floor((Date.now() - (plan?.createdAt || Date.now())) / (7 * 864e5));
+    return Math.min(30, +p.cardioMin || 20, 15 + weeks * 5);
+  }
   function scheduleMap(p, plan) {
     const map = {};
     const sorted = (p.gymDays || []).slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
@@ -517,13 +611,17 @@
   }
   // periodização em blocos de 8 semanas
   function phase(plan) {
-    const week = Math.floor((Date.now() - (plan?.createdAt || Date.now())) / (7 * 864e5)) % 8 + 1;
+    const weeks = Math.floor((Date.now() - (plan?.createdAt || Date.now())) / (7 * 864e5));
+    const week = weeks % 8 + 1;
+    if (weeks < 2) return { week, name: 'Adaptação (aprendendo os movimentos)', setsAdd: -1, reps: null, load: 0.9, light: true };
     if (week <= 4) return { week, name: 'Acumulação (hipertrofia)', setsAdd: 0, reps: null, load: 1 };
-    if (week <= 7) return { week, name: 'Intensificação (força)', setsAdd: 0, reps: 'low', load: 1 };
-    return { week, name: 'Deload (recuperação)', setsAdd: -1, reps: null, load: 0.85 };
+    let careful = false;
+    try { const p = Store.S.profile; careful = p.level === 'nunca' || p.level === 'iniciante' || (+p.weight || 80) / Math.pow((+p.height || 170) / 100, 2) >= 30; } catch (e) { }
+    if (week <= 7) return careful ? { week, name: 'Acumulação (hipertrofia)', setsAdd: 0, reps: null, load: 1 } : { week, name: 'Intensificação (força)', setsAdd: 0, reps: 'low', load: 1 };
+    return { week, name: 'Deload (recuperação)', setsAdd: -1, reps: null, load: 0.85, light: true };
   }
-  function repsFor(range, ph) {
-    if (!ph.reps || !/^\d+-\d+$/.test(range)) return range;
+  function repsFor(range, ph, exId) {
+    if (!ph.reps || !/^\d+-\d+$/.test(range) || (exId && (EXERCISES[exId] || {}).group === 'core')) return range;
     const [a, b] = range.split('-').map(Number);
     return Math.max(4, a - 2) + '-' + Math.max(6, b - 2);
   }
@@ -533,10 +631,11 @@
     const keys = Object.keys(all).filter(k => k < before && all[k].workout && all[k].workout.exercises).sort().reverse();
     for (const k of keys) {
       const ex = all[k].workout.exercises.find(e => e.exId === exId);
-      if (ex && ex.sets.some(s => s.done && +s.kg > 0)) return { date: k, sets: ex.sets, reps: ex.reps };
+      if (ex && !all[k].workout.light && ex.sets.some(s => s.done && +s.kg > 0)) return { date: k, sets: ex.sets, reps: ex.reps };
     }
     return null;
   }
+  const LOWER = new Set(['pernas', 'posterior', 'glúteo', 'panturrilha']);
   function suggestLoad(exId, reps, before) {
     const last = lastLog(exId, before);
     if (!last) return null;
@@ -545,14 +644,13 @@
     const top = +String(reps || last.reps || '').split('-').pop() || 12;
     const hitTop = done.length >= last.sets.length && done.every(s => !s.repsAuto && +s.reps >= top);
     const ex = EXERCISES[exId] || {};
-    const step = ex.group === 'pernas' && ex.type === 'c' ? 5 : 2.5;
+    const step = ex.equip === 'halter' ? 1 : LOWER.has(ex.group) && ex.type === 'c' ? 5 : 2.5;
     return { last, maxKg, next: hitTop ? maxKg + step : maxKg, up: hitTop };
   }
   // carga inicial recomendada quando ainda não há histórico do exercício
-  const LOWER = new Set(['pernas', 'posterior', 'glúteo', 'panturrilha']);
   function startLoad(exId, p) {
     const ex = EXERCISES[exId] || {}; const ratio = (window.MF_DATA.START || {})[exId];
-    const per = ex.equip === 'halter' && !['agach-goblet'].includes(exId) ? ' por halter' : ex.equip === 'barra' ? ' no total (com a barra)' : ex.equip === 'peso corporal' ? '' : ex.equip === 'polia' ? ' na polia' : ' na máquina';
+    const per = ex.equip === 'halter' && !['agach-goblet'].includes(exId) ? ' por halter' : ex.equip === 'barra' ? ' no total (com a barra)' : ex.equip === 'peso corporal' ? '' : ex.equip === 'polia' ? ' na polia' : ['leg-press', 'hack', 'agach-smith', 'panturrilha-leg'].includes(exId) ? ' de anilhas (sem contar o carrinho/barra)' : ' na máquina';
     if (!ratio) return ex.equip === 'peso corporal' ? { kg: 0, label: 'Peso do corpo', per: '' } : null;
     const w = +p.weight || 80, h = (+p.height || 170) / 100;
     const ideal = 25 * h * h;
@@ -703,7 +801,7 @@ group: veg, prot, carb, fruta, gord, lat, bebida ou outro. gi: B, M ou A.`;
       const goal = (GOALS[p.goal] || GOALS.gordura).label;
       const prompt = `Você é nutricionista esportivo. Sugira o que a pessoa deve comer E beber agora.
 Objetivo: ${goal}. Hora: ${hour}h. Já consumiu hoje: ${Math.round(tot.kcal)} kcal e ${Math.round(tot.p)} g de proteína. Meta do dia: ${m.kcal} kcal e ${m.protein} g de proteína.
-Favoritos: ${(p.favorites || []).join(', ') || 'livre'}. NUNCA sugira: ${(p.restrictions || []).join(', ') || 'nada'}. Tempo para cozinhar: ${p.cookTime === 'rapido' ? 'pouco' : 'tem tempo'}.
+Favoritos: ${(p.favorites || []).join(', ') || 'livre'}. NUNCA sugira: ${(p.restrictions || []).join(', ') || 'nada'}.${m.carbMax ? ' Dieta ' + m.dietLabel + ': pouco carboidrato (máx. ' + m.carbMax + ' g/dia).' : ''}${p.vegetarian ? ' Vegetariano.' : ''} Tempo para cozinhar: ${p.cookTime === 'rapido' ? 'pouco' : 'tem tempo'}.
 Priorize comida brasileira simples, que segure a glicemia (proteína + fibra), e bebida sem açúcar.
 Responda SOMENTE com JSON: {"name":"nome do prato","items":[{"name":"Peito de frango grelhado","g":150,"kcal":239,"p":48,"c":0,"f":4,"group":"prot","gi":"B"}],"drink":{"name":"Água com limão","why":"motivo curto"},"why":"1 ou 2 frases explicando a escolha","avoid":"o que evitar agora, 1 frase"}`;
       const out = await this.sample.json(prompt, { onText, cache: false, task: 'recommend' });
@@ -716,7 +814,7 @@ Responda SOMENTE com JSON: {"name":"nome do prato","items":[{"name":"Peito de fr
       const m = metrics(p);
       const slots = slotsFor(p);
       const prompt = `Você é nutricionista esportivo. Monte um cardápio de 7 dias (segunda a domingo) para emagrecimento com ganho de massa magra, comida brasileira de verdade.
-Meta diária: ${m.kcal} kcal, ${m.protein} g de proteína, carboidrato de baixo/médio índice glicêmico, metade do prato com vegetais no almoço e jantar.
+Meta diária: ${m.kcal} kcal, ${m.protein} g de proteína, ${m.carbMax ? 'NO MÁXIMO ' + m.carbMax + ' g de carboidrato por dia (dieta ' + m.dietLabel + ': sem arroz, pão, açúcar e farinhas; use legumes, ovos, carnes, queijos, azeite, abacate e castanhas)' : 'carboidrato de baixo/médio índice glicêmico'}, metade do prato com vegetais no almoço e jantar.${p.vegetarian ? ' VEGETARIANO: sem carne, frango, peixe ou frutos do mar.' : ''}
 Refeições por dia: ${slots.map(s => s[1] + ' (~' + Math.round(m.kcal * s[2]) + ' kcal)').join(', ')}.
 Alimentos favoritos (use bastante): ${(p.favorites || []).join(', ') || 'livre'}.
 NUNCA use: ${(p.restrictions || []).join(', ') || 'sem restrições'}.
@@ -777,5 +875,5 @@ Responda SOMENTE com JSON: {"split":"nome da divisão","notes":"2 a 4 frases em 
     return out;
   }
 
-  window.MF = { startLoad, violations, mergeDay, parseText, recommend, Store, Photos, AI, shrink, metrics, foodMacro, sum, guessFood, glycemic, plate, plateVerdict, buildMeal, tipFor, generateMenu, swapMeal, shoppingList, slotsFor, makePlan, scheduleMap, phase, repsFor, suggestLoad, loadHistory, healthFlags, dkey, parseD, addDays, uid, r0, r1, clamp, WD, WDL, fmtD, mondayOf, monthOf, norm, blocked };
+  window.MF = { safety, cardioFor, startLoad, violations, mergeDay, parseText, recommend, Store, Photos, AI, shrink, metrics, foodMacro, sum, guessFood, glycemic, plate, plateVerdict, buildMeal, tipFor, generateMenu, swapMeal, shoppingList, slotsFor, makePlan, scheduleMap, phase, repsFor, suggestLoad, loadHistory, healthFlags, dkey, parseD, addDays, uid, r0, r1, clamp, WD, WDL, fmtD, mondayOf, monthOf, norm, blocked };
 })();

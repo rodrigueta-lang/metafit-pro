@@ -258,4 +258,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .spotify { width: 100%; border: 0; border-radius: 12px; margin-top: 12px }
 .fav.on { outline: 2px solid #1db954 }
 
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 1.35; cursor: pointer }
+.check input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--brand); flex: none }
+.warn-box { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #ffd166 25%, var(--card)); border-left: 4px solid #e0a100 }
+
 @tailwind utilities;

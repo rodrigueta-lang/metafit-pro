@@ -324,17 +324,18 @@
     const goal = D.GOALS[f.goal] || D.GOALS.gordura;
     const finish = async () => {
       if (Store.S.plan && Store.S.plan.by === 'claude' && !(await ask('Seu treino atual foi adaptado pelo Claude. Montar um novo pelo questionário?', 'Montar novo'))) { onDone(); return; }
-      const fields = {}; ['name', 'sex', 'age', 'weight', 'height', 'goalWeight', 'goal', 'level', 'gymDays', 'workoutMin'].forEach(k2 => { fields[k2] = f[k2]; });
+      const fields = {}; ['name', 'sex', 'age', 'weight', 'height', 'goalWeight', 'goal', 'level', 'gymDays', 'workoutMin', 'diet', 'vegetarian', 'meds', 'pregnant', 'kidney', 'restrictions', 'favorites'].forEach(k2 => { fields[k2] = f[k2]; });
       const prof = Object.assign({}, Store.S.profile, fields, { goalRate: goal.rate, cardioMin: Math.min(30, goal.cardio < 20 ? 20 : goal.cardio), startWeight: S.evo.some(e => !e.deleted && +e.weight) ? Store.S.profile.startWeight : f.weight });
       Store.set('profile', prof);
       if (prof.name) Store.renameProfile(Store.pid, prof.name);
       Store.set('plan', M.makePlan(prof));
+      if (Store.S.menu) { Store.set('menu', M.generateMenu(prof)); Store.set('shop', { checked: {}, extra: (Store.S.shop || {}).extra || [] }); }
       Store.update('settings', s => Object.assign({}, s, { wizardDone: true, onboarded: true }));
       toast('Plano montado para: ' + goal.label + '.');
       onDone();
     };
     const steps = [
-      html`<div className="space-y-4"><p className="lead">Vamos montar seu plano. São 5 perguntas rápidas.</p>
+      html`<div className="space-y-4"><p className="lead">Vamos montar seu plano. São 7 perguntas rápidas.</p>
         <${Field} label="Seu nome"><input className="inp" value=${f.name || ''} onChange=${e => set('name', e.target.value)} placeholder="Ex.: Rodrigo" /></${Field}>
         <${Field} as="div" label="Sexo"><${Seg} options=${[['m', 'Masculino'], ['f', 'Feminino']]} value=${f.sex} onChange=${v => set('sex', v)} /></${Field}>
         <${Field} label="Idade"><${Num} value=${f.age} onChange=${v => set('age', v)} /></${Field}></div>`,
@@ -344,18 +345,30 @@
           <div className="imc-legend"><span>18,5</span><span>25</span><span>30</span><span>35</span><span>40</span></div></div>
         <${Field} label="Peso que quer chegar (kg)"><${Num} value=${f.goalWeight} onChange=${v => set('goalWeight', v)} step="0.1" /></${Field}></div>`,
       html`<div className="space-y-3"><p className="lead">Qual é o seu foco?</p>${Object.entries(D.GOALS).map(([k, g]) => html`<button key=${k} className=${'opt ' + (f.goal === k ? 'on' : '')} onClick=${() => set('goal', k)}><b>${g.label}</b><span>${g.desc}</span></button>`)}</div>`,
+      html`<div className="space-y-3"><p className="lead">Qual dieta você quer seguir?</p>${Object.entries(D.DIETS).map(([k, d]) => html`<button key=${k} className=${'opt ' + ((f.diet || 'equilibrada') === k ? 'on' : '')} onClick=${() => set('diet', k)}><b>${d.label}</b><span>${d.desc}</span></button>`)}
+        <label className="check"><input type="checkbox" checked=${!!f.vegetarian} onChange=${e => set('vegetarian', e.target.checked)} /> Sou vegetariano (não como carne, frango nem peixe)</label>
+        <div className="panel text-sm space-y-2"><b>Para sua segurança, marque se for o seu caso:</b>
+          ${[['insulina', 'Uso insulina'], ['sulfonilureia', 'Uso glibenclamida, glimepirida ou gliclazida'], ['sglt2', 'Uso dapagliflozina (Forxiga) ou empagliflozina (Jardiance)']].map(([k, l]) => html`<label key=${k} className="check"><input type="checkbox" checked=${(f.meds || []).includes(k)} onChange=${e => set('meds', e.target.checked ? (f.meds || []).concat(k) : (f.meds || []).filter(x => x !== k))} /> ${l}</label>`)}
+          ${f.sex === 'f' ? html`<label className="check"><input type="checkbox" checked=${!!f.pregnant} onChange=${e => set('pregnant', e.target.checked)} /> Estou grávida ou amamentando</label>` : null}
+          <label className="check"><input type="checkbox" checked=${!!f.kidney} onChange=${e => set('kidney', e.target.checked)} /> Tenho doença nos rins</label></div>
+        ${m.warn.map((w, i) => html`<p key=${i} className="warn-box text-sm">${w}</p>`)}</div>`,
+      html`<div className="space-y-4"><p className="lead">O que você come?</p>
+        <${Field} as="div" label="O que você NÃO come ou não pode comer"><div className="flex flex-wrap gap-2">${D.RESTR_SUGGEST.map(r => html`<${Chip} key=${r} on=${(f.restrictions || []).includes(r)} onClick=${() => set('restrictions', (f.restrictions || []).includes(r) ? f.restrictions.filter(x => x !== r) : (f.restrictions || []).concat(r))}>${r}</${Chip}>`)}</div></${Field}>
+        <${Field} as="div" label="O que você gosta de comer (o cardápio prioriza)"><div className="flex flex-wrap gap-2">${D.FAV_SUGGEST.concat(['peixe', 'abacate', 'legumes', 'frutas']).filter((x, i, a) => a.indexOf(x) === i).map(r => html`<${Chip} key=${r} on=${(f.favorites || []).includes(r)} onClick=${() => set('favorites', (f.favorites || []).includes(r) ? f.favorites.filter(x => x !== r) : (f.favorites || []).concat(r))}>${r}</${Chip}>`)}</div></${Field}>
+        <p className="text-xs muted">Dá para escrever outros alimentos depois, em Perfil › Alimentação.</p></div>`,
       html`<div className="space-y-3"><p className="lead">Qual sua experiência com musculação?</p>${[['nunca', 'Nunca treinei', 'Só máquinas guiadas, 3 séries e passo a passo de cada aparelho'], ['iniciante', 'Comecei há pouco', 'Menos de 6 meses: prioriza máquinas'], ['intermediario', 'Já treino', 'Mais de 6 meses: inclui barra e halteres']].map(([k, l, d]) => html`<button key=${k} className=${'opt ' + (f.level === k ? 'on' : '')} onClick=${() => set('level', k)}><b>${l}</b><span>${d}</span></button>`)}</div>`,
       html`<div className="space-y-4"><${Field} as="div" label="Dias que você pode ir à academia"><div className="flex flex-wrap gap-2">${[1, 2, 3, 4, 5, 6, 0].map(d => html`<${Chip} key=${d} on=${f.gymDays.includes(d)} onClick=${() => set('gymDays', f.gymDays.includes(d) ? f.gymDays.filter(x => x !== d) : f.gymDays.concat(d))}>${WD[d]}</${Chip}>`)}</div></${Field}>
         <${Field} as="div" label="Quanto tempo por treino"><${Seg} options=${[[45, '45 min'], [60, '60 min'], [90, '90 min']]} value=${f.workoutMin} onChange=${v => set('workoutMin', v)} /></${Field}></div>`,
       html`<div className="space-y-3"><p className="lead">Seu plano está pronto.</p>
-        <div className="grid grid-cols-2 gap-2">${[['IMC', m.imc + ' · ' + m.imcLabel], ['Comer por dia', metrics(Object.assign({}, f, { goalRate: goal.rate })).kcal + ' kcal'], ['Proteína', m.protein + ' g'], ['Água', f.waterL + ' L']].map(([l, v]) => html`<div key=${l} className="stat"><span>${l}</span><b className="text-lg">${v}</b></div>`)}</div>
+        <div className="grid grid-cols-2 gap-2">${[['IMC', m.imc + ' · ' + m.imcLabel], ['Comer por dia', metrics(Object.assign({}, f, { goalRate: goal.rate })).kcal + ' kcal'], ['Proteína', m.protein + ' g'], ['Dieta', m.dietLabel + (m.carbMax ? ' (até ' + m.carb + ' g carbo)' : '')], ['Água', m.waterL + ' L']].map(([l, v]) => html`<div key=${l} className="stat"><span>${l}</span><b className="text-lg">${v}</b></div>`)}</div>
         <div className="panel text-sm"><b>${goal.label}:</b> ${D.SPLITS[Math.min(Math.max(f.gymDays.length, 1), 6)].name}, ${f.gymDays.length} dias, ${goal.reps || '6-12'} repetições, descanso de ${goal.restC}s nos exercícios grandes e ${goal.cardio < 20 ? 20 : goal.cardio} min de cardio no fim.${f.level !== 'intermediario' ? ' Máquinas guiadas no lugar de barra livre, mais seguras para começar.' : ''}</div>
-        <p className="text-xs muted">Estimativas para orientação. Com glicemia ou pressão alteradas, confirme o plano com seu médico.</p></div>`,
+        ${m.warn.map((w, i) => html`<p key=${i} className="warn-box text-sm">${w}</p>`)}
+        <p className="text-xs muted">Estimativas para orientação, não substituem médico ou nutricionista. Com diabetes, pressão alta, doença nos rins ou gestação, confirme o plano com seu médico.</p></div>`,
     ];
-    const canNext = step === 1 ? f.weight > 30 && f.height > 120 : step === 0 ? f.age > 12 : step === 4 ? f.gymDays.length > 0 : true;
+    const canNext = step === 1 ? f.weight > 30 && f.height > 120 : step === 0 ? f.age > 12 : step === 6 ? f.gymDays.length > 0 : true;
     return html`<div className="modal-bg"><div className="modal wiz" role="dialog" aria-modal="true" aria-label="Montar meu plano">
       <div className="flex items-center justify-between gap-2"><div className="wiz-dots">${steps.map((_, i) => html`<i key=${i} className=${i <= step ? 'on' : ''}></i>`)}</div><button className="icon-btn" aria-label="Fechar" onClick=${onDone}><${I} n="X" /></button></div>
-      <h2 className="h1 mt-3 mb-4">${['Sobre você', 'Seu corpo', 'Seu objetivo', 'Sua experiência', 'Sua rotina', 'Resumo'][step]}</h2>
+      <h2 className="h1 mt-3 mb-4">${['Sobre você', 'Seu corpo', 'Seu objetivo', 'Sua dieta', 'Sua alimentação', 'Sua experiência', 'Sua rotina', 'Resumo'][step]}</h2>
       ${steps[step]}
       <div className="flex gap-2 mt-6 justify-between">${step > 0 ? html`<${Btn} kind="ghost" onClick=${() => setStep(step - 1)}><${I} n="ChevronLeft" s=${16} />Voltar</${Btn}>` : html`<span></span>`}${step < steps.length - 1 ? html`<${Btn} disabled=${!canNext} onClick=${() => setStep(step + 1)}>Continuar<${I} n="ChevronRight" s=${16} /></${Btn}>` : html`<${Btn} kind="hot" onClick=${finish}><${I} n="Check" s=${16} />Começar</${Btn}>`}</div>
     </div></div>`;
@@ -412,7 +425,7 @@
       <div className="mb-4"><${Recommend} k=${k} compact /></div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <${Card} className="tint-water">
-          <div className="flex items-center justify-between"><h2 className="h2 flex items-center gap-2"><${I} n="Droplet" className="text-water" />Água</h2><b>${r1(day.water / 1000)} / ${p.waterL} L</b></div>
+          <div className="flex items-center justify-between"><h2 className="h2 flex items-center gap-2"><${I} n="Droplet" className="text-water" />Água</h2><b>${r1(day.water / 1000)} / ${m.waterL} L</b></div>
           <${Bar} value=${day.water} max=${m.waterMl} color="var(--water)" />
           <div className="grid grid-cols-3 gap-2 mt-3">${[250, 500, 750].map(ml => html`<${Btn} key=${ml} kind="soft" onClick=${() => { Store.setDay(k, d => Object.assign({}, d, { water: d.water + ml })); }}>+${ml} ml</${Btn}>`)}</div>
           <${Btn} kind="ghost" className="mt-2 w-full" onClick=${() => Store.setDay(k, d => Object.assign({}, d, { water: Math.max(0, d.water - 250) }))}><${I} n="Minus" s=${16} />Desfazer 250 ml</${Btn}>
@@ -597,7 +610,7 @@
             ${favs.length ? html`<ul className="mt-2 space-y-2">${favs.map(f => html`<li key=${f.id} className="flex items-center gap-2"><button className="fav flex-1" onClick=${() => favAdd(f)}><span className="truncate">${f.name}</span><span className="muted text-sm">${f.kcal} kcal</span></button><button className="icon-btn" aria-label="Tirar dos favoritos" onClick=${() => Store.set('favs', S.favs.map(x => x.id === f.id ? { id: x.id, deleted: true } : x))}><${I} n="X" s=${16} /></button></li>`)}</ul>` : html`<p className="muted mt-2 text-sm">Toque na estrela de uma refeição para salvar e registrar de novo com 1 clique.</p>`}
           </${Card}>
           <${Card}>
-            <div className="flex items-center justify-between"><h2 className="h2 flex items-center gap-2"><${I} n="Droplet" className="text-water" />Água</h2><b>${r1(day.water / 1000)} / ${p.waterL} L</b></div>
+            <div className="flex items-center justify-between"><h2 className="h2 flex items-center gap-2"><${I} n="Droplet" className="text-water" />Água</h2><b>${r1(day.water / 1000)} / ${m.waterL} L</b></div>
             <${Bar} value=${day.water} max=${m.waterMl} color="var(--water)" />
             <div className="grid grid-cols-3 gap-2 mt-3">${[200, 300, 500].map(ml => html`<${Btn} key=${ml} kind="soft" onClick=${() => Store.setDay(k, d => Object.assign({}, d, { water: d.water + ml }))}>+${ml}</${Btn}>`)}</div>
             <${Btn} kind="ghost" className="mt-2 w-full" onClick=${() => Store.setDay(k, d => Object.assign({}, d, { water: Math.max(0, d.water - 200) }))}>−200 ml</${Btn}>
@@ -700,7 +713,7 @@
         if (!(await ask('Você tem um treino em andamento hoje (' + day.workout.name + '). Trocar por outro apaga as séries anotadas. Continuar?', 'Trocar treino'))) { setView('live'); return; }
       }
       const d = plan.days[idx];
-      const w = { name: d.name, planIdx: idx, startedAt: Date.now(), done: false, cardioMin: 0, exercises: d.exercises.map(e => { const sets = Math.max(1, e.sets + ph.setsAdd); const sug = M.suggestLoad(e.exId, e.reps, k); const st = sug ? null : M.startLoad(e.exId, p); return { exId: e.exId, rest: e.rest, reps: M.repsFor(e.reps, ph), sets: Array.from({ length: sets }, () => ({ kg: sug ? r1(sug.next * ph.load) : st && st.kg ? r1(st.kg * ph.load) : '', reps: '', done: false })) }; }) };
+      const w = { name: d.name, planIdx: idx, startedAt: Date.now(), done: false, light: !!ph.light, cardioMin: 0, exercises: d.exercises.map(e => { const sets = Math.max(1, e.sets + ph.setsAdd); const sug = M.suggestLoad(e.exId, M.repsFor(e.reps, ph, e.exId), k); const st = sug ? null : M.startLoad(e.exId, p); return { exId: e.exId, rest: e.rest, reps: M.repsFor(e.reps, ph, e.exId), sets: Array.from({ length: sets }, () => ({ kg: sug ? r1(sug.next * ph.load) : st && st.kg ? r1(st.kg * ph.load) : '', reps: '', done: false })) }; }) };
       Store.setDay(k, x => Object.assign({}, x, { workout: w }));
       setView('live');
     }
@@ -722,12 +735,12 @@
       <${Title} sub=${(D.GOALS[p.goal] || D.GOALS.gordura).label + ' · ' + plan.split + ' · ' + sortedDays.map(d => WD[d]).join(', ') + ' · ' + p.workoutMin + ' min'} right=${html`<${Btn} onClick=${startToday}><${I} n="Play" s=${18} />${day.workout && !day.workout.done ? 'Continuar treino' : 'Treinar agora'}</${Btn}>`}>Treino</${Title}>
       <${Card} className="mb-4"><div className="flex items-center gap-3 flex-wrap justify-between"><div><span className="eyebrow">Periodização · semana ${ph.week} de 8</span><p className="font-bold mt-1">${ph.name}</p><p className="muted text-sm">${ph.week <= 4 ? 'Faixas de repetição mais altas e progressão de carga quando bater o topo da faixa.' : ph.week <= 7 ? 'Repetições um pouco mais baixas, cargas mais pesadas.' : 'Semana leve: menos séries e cerca de 85% da carga para recuperar.'}</p></div>
         <div className="flex gap-2 flex-wrap">${AI.ready && S.settings.ai ? html`<${Btn} kind="soft" onClick=${adapt} disabled=${busy}><${I} n="Sparkles" s=${16} />${busy ? 'Adaptando…' : 'Adaptar com o Claude'}</${Btn}>` : null}<${Btn} kind="ghost" onClick=${async () => { if (await ask('Remontar a divisão a partir dos seus dias de academia? O histórico de cargas continua salvo.', 'Remontar')) { Store.set('plan', M.makePlan(p)); toast('Divisão remontada.'); } }}><${I} n="RefreshCw" s=${16} />Remontar divisão</${Btn}></div></div>
-        ${plan.notes ? html`<p className="panel text-sm mt-3"><b>Ajustes do Claude:</b> ${plan.notes}</p>` : null}</${Card}>
+        ${plan.notes ? html`<p className="panel text-sm mt-3"><b>${plan.by === 'claude' ? 'Ajustes do Claude' : 'Observação'}:</b> ${plan.notes}</p>` : null}</${Card}>
       <div className="grid gap-4 md:grid-cols-2">${plan.days.map((d, i) => { const wds = Object.entries(sched).filter(([, v]) => v === i).map(([w]) => WD[w]); return html`<${Card} key=${i}>
         <div className="flex items-start justify-between gap-2"><div><span className="eyebrow">${wds.join(', ') || 'Extra'}</span><h3 className="h3 mt-1">${d.name}</h3></div><${Btn} kind="soft" onClick=${() => startDay(i)}><${I} n="Play" s=${16} />Iniciar</${Btn}></div>
-        <ul className="mt-3 text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, e.reps, M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between gap-2"><button className="link" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted whitespace-nowrap">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph)} · ${sug ? sug.next + ' kg' : (M.startLoad(e.exId, p) || {}).label || '—'}</span></li>`; })}</ul>
+        <ul className="mt-3 text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, M.repsFor(e.reps, ph, e.exId), M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between gap-2"><button className="link" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted whitespace-nowrap">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph, e.exId)} · ${sug ? sug.next + ' kg' : (M.startLoad(e.exId, p) || {}).label || '—'}</span></li>`; })}</ul>
       </${Card}>`; })}</div>
-      ${sortedDays.length > plan.days.length ? html`<p className="muted mt-3 text-sm">Dias além da divisão (${sortedDays.slice(plan.days.length).map(d => WD[d]).join(', ')}): cardio de ${p.cardioMin + 10} min e mobilidade.</p>` : null}
+      ${sortedDays.length > plan.days.length ? html`<p className="muted mt-3 text-sm">Dias além da divisão (${sortedDays.slice(plan.days.length).map(d => WD[d]).join(', ')}): caminhada ou bike leve de ${Math.min(30, (p.cardioMin || 20) + 10)} min e alongamento.</p>` : null}
       <div className="mt-4"><${MusicCard} /></div>
       <${GuideLibrary} />
       <${GuideModal} exId=${guide} onClose=${() => setGuide(null)} />
@@ -744,7 +757,7 @@
     const w = day.workout;
     const rest = useCountdown();
     const cardio = useCountdown();
-    const [cardioSet, setCardioSet] = useState(p.cardioMin || 20);
+    const [cardioSet, setCardioSet] = useState(() => M.cardioFor(p, Store.S.plan));
     const [swap, setSwap] = useState(null);
     const [guide, setGuide] = useState(null);
     const [elapsed, setElapsed] = useState(0);
@@ -773,7 +786,7 @@
       <${Title} sub=${mmss(elapsed) + ' de treino · ' + doneSets + '/' + totalSets + ' séries · ' + r0(vol) + ' kg de volume'} right=${html`<div className="flex gap-2"><${Btn} kind="ghost" onClick=${onExit}><${I} n="ChevronLeft" s=${16} />Plano</${Btn}><${Btn} kind="ghost" onClick=${cancel}><${I} n="Trash2" s=${16} /></${Btn}></div>`}>${w.name}</${Title}>
       <${Bar} value=${doneSets} max=${totalSets} color="var(--sup)" />
       <div className="mt-4"><${MusicCard} /></div>
-      <div className="safety mt-4"><${I} n="AlertTriangle" s=${18} /><span>Solte o ar na hora da força (subida/empurrada) e puxe o ar na volta. Nunca prenda a respiração. Beba água a cada 2 ou 3 exercícios.</span></div>
+      <div className="safety mt-4"><${I} n="AlertTriangle" s=${18} /><span>Aqueça 5 min na bike ou esteira e faça 1 série leve (metade da carga) no primeiro exercício. Solte o ar na hora da força e puxe na volta, nunca prenda a respiração. Beba água a cada 2 ou 3 exercícios.</span></div>
       <div className="space-y-4 mt-4">${w.exercises.map((e, ei) => {
       const ex = D.EXERCISES[e.exId] || { name: e.exId, alts: [], tip: '' };
       const sug = M.suggestLoad(e.exId, e.reps, k);
@@ -794,9 +807,9 @@
     })}</div>
       <${Card} className="mt-4">
         <h3 className="h3 flex items-center gap-2"><${I} n="Bike" />Cardio pós-treino</h3>
-        <p className="muted text-sm">Esteira inclinada ou bike, ritmo em que você ainda consegue falar frases curtas.</p>
+        <p className="muted text-sm">Bike, elíptico ou caminhada na esteira inclinada, num ritmo em que você ainda consegue falar frases curtas. ${(+p.weight || 80) / Math.pow((+p.height || 170) / 100, 2) >= 30 ? 'Por enquanto evite corrida e saltos para poupar os joelhos.' : ''} O tempo começa menor e sobe 5 min por semana.</p>
         <div className="flex items-center gap-3 mt-3 flex-wrap">
-          <${Seg} options=${[[20, '20 min'], [25, '25 min'], [30, '30 min']]} value=${cardioSet} onChange=${setCardioSet} />
+          <${Seg} options=${[[15, '15 min'], [20, '20 min'], [25, '25 min'], [30, '30 min']]} value=${cardioSet} onChange=${setCardioSet} />
           <b className="timer">${cardio.active ? mmss(cardio.left) : mmss(cardioSet * 60)}</b>
           ${!cardio.active ? html`<${Btn} onClick=${() => cardio.start(cardioSet * 60)}><${I} n="Play" s=${16} />Iniciar</${Btn}>` : html`${cardio.running ? html`<${Btn} kind="soft" onClick=${cardio.pause}><${I} n="Pause" s=${16} />Pausar</${Btn}>` : html`<${Btn} kind="soft" onClick=${cardio.resume}><${I} n="Play" s=${16} />Continuar</${Btn}>`}<${Btn} kind="ghost" onClick=${() => { const doneMin = Math.round((cardioSet * 60 - cardio.left) / 60); cardio.stop(); upd(wk => Object.assign({}, wk, { cardioMin: (wk.cardioMin || 0) + doneMin })); toast(doneMin + ' min de cardio registrados.'); }}>Encerrar</${Btn}>`}
         </div>
@@ -973,7 +986,7 @@
           <${Field} label="Idade"><${Num} value=${p.age} onChange=${v => set('age', v)} /></${Field}>
           <${Field} label="Peso inicial (kg)"><${Num} value=${p.startWeight} onChange=${v => set('startWeight', v)} step="0.1" /></${Field}>
           <${Field} label="Peso meta (kg)"><${Num} value=${p.goalWeight} onChange=${v => set('goalWeight', v)} step="0.1" /></${Field}>
-          <${Field} label="Água por dia (L)"><${Num} value=${p.waterL} onChange=${v => set('waterL', v)} step="0.1" /></${Field}>
+          <${Field} label="Água por dia (L, 0 = automática)"><${Num} value=${p.waterL} onChange=${v => set('waterL', v)} step="0.1" /></${Field}>
         </div>
         <div className="mt-3 space-y-3">
           <${Field} label="Nível de atividade fora da academia"><select className="inp" value=${p.activity} onChange=${e => set('activity', +e.target.value)}>${[[1.2, 'Sedentário (trabalho sentado)'], [1.375, 'Leve (treina 1–3x ou anda bastante)'], [1.55, 'Moderado (treina 3–5x ou trabalho em pé)'], [1.725, 'Alto (treina 6–7x ou trabalho pesado)']].map(([v, l]) => html`<option key=${v} value=${v}>${l}</option>`)}</select></${Field}>
@@ -990,6 +1003,10 @@
       ${tab === 'food' ? html`<div className="grid gap-4 lg:grid-cols-2">
         <${Card}><${TagEditor} label="Alimentos favoritos" hint="O cardápio prioriza estes." values=${p.favorites} suggestions=${D.FAV_SUGGEST} onChange=${v => set('favorites', v)} /></${Card}>
         <${Card}><${TagEditor} label="Restrições e alimentos que NÃO como" hint="Nunca entram no cardápio. O scanner avisa se aparecerem." values=${p.restrictions} suggestions=${D.RESTR_SUGGEST} onChange=${v => set('restrictions', v)} /></${Card}>
+        <${Card}><${Field} as="div" label="Dieta"><select className="inp" value=${p.diet || 'equilibrada'} onChange=${e => set('diet', e.target.value)}>${Object.entries(D.DIETS).map(([k, d]) => html`<option key=${k} value=${k}>${d.label}</option>`)}</select></${Field}>
+          <label className="check mt-3"><input type="checkbox" checked=${!!p.vegetarian} onChange=${e => set('vegetarian', e.target.checked)} /> Vegetariano</label>
+          ${m.warn.map((w, i) => html`<p key=${i} className="warn-box text-sm mt-2">${w}</p>`)}
+          <p className="muted text-sm mt-2">Remédios, gestação e rins: em "Refazer questionário".</p></${Card}>
         <${Card}><${Field} as="div" label="Refeições por dia"><${Seg} options=${[[3, '3'], [4, '4'], [5, '5']]} value=${p.mealsPerDay} onChange=${v => set('mealsPerDay', v)} /></${Field}>
           <div className="mt-3"><${Field} as="div" label="Tempo para cozinhar"><${Seg} options=${[['rapido', 'Rápido e prático'], ['elaborado', 'Elaborado']]} value=${p.cookTime} onChange=${v => set('cookTime', v)} /></${Field}></div>
           <p className="muted text-sm mt-3">Mudou alguma coisa? Gere um novo cardápio na aba Cardápio.</p></${Card}></div>` : null}
