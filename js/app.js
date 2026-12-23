@@ -497,9 +497,25 @@
     const isDrink = sel && sel.group === 'bebida';
     const grams = !sel ? 0 : unit ? (+qty || 0) * unit.g : (+qty || 0);
     const pick = f => { setSel(f); setQ(''); const ps = D.portionsFor(f); setUnit(ps[0] || null); setQty(ps[0] ? 1 : 100); };
+    // frase livre ("copo de leite com café e 1 colher de açúcar"): calcula e adiciona tudo
+    const [busy, setBusy] = useState(false);
+    const phrase = !sel && q.trim().length >= 3 && (/\s/.test(q.trim()) || !res.length);
+    const calc = async () => {
+      const txt = q.trim(); if (!txt) return;
+      let items = [];
+      if (AI.ready && Store.S.settings.ai) {
+        setBusy(true);
+        try { items = (await AI.parseText(txt, Store.S.profile)).items; } catch (e) { items = []; }
+        setBusy(false);
+      }
+      if (!items.length) { const r = M.parseText(txt); items = r.items; if (r.unknown.length) toast('Não reconheci: ' + r.unknown.join(', ') + '. Busque esse item pelo nome.', 'warn'); }
+      if (!items.length) { toast('Não consegui calcular. Tente pelo nome, ex.: "leite".', 'warn'); return; }
+      onAdd(items); setQ(''); toast(items.length + (items.length === 1 ? ' item adicionado.' : ' itens adicionados.'));
+    };
     return html`<div className="mt-3 panel"><b className="text-sm">Adicionar comida ou bebida</b>
-      <div className="relative mt-2"><input className="inp" placeholder="Buscar: arroz, frango, café, suco…" value=${sel ? sel.name : q} onChange=${e => { setSel(null); setQ(e.target.value); }} />
+      <div className="relative mt-2"><input className="inp" enterKeyHint="go" placeholder="Busque (arroz, café…) ou escreva: copo de leite com café" value=${sel ? sel.name : q} onChange=${e => { setSel(null); setQ(e.target.value); }} onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); if (res.length && !/\s/.test(q.trim())) pick(res[0]); else calc(); } }} />
         ${!sel && res.length ? html`<ul className="drop">${res.map(f => html`<li key=${f.id}><button type="button" onClick=${() => pick(f)}>${f.name} <span className="muted">${f.kcal} kcal/100 ${f.group === 'bebida' ? 'ml' : 'g'}</span></button></li>`)}</ul>` : null}</div>
+      ${phrase ? html`<${Btn} kind="soft" className="mt-2 w-full" onClick=${calc} disabled=${busy}>${busy ? html`<span className="spin"></span>` : html`<${I} n="Plus" s=${16} />`}Calcular e adicionar: “${q.trim().slice(0, 40)}”</${Btn}>` : null}
       ${sel ? html`<div className="mt-2 space-y-2">
         <div className="flex flex-wrap gap-2">${portions.map(pt => html`<${Chip} key=${pt.label} on=${unit && unit.label === pt.label} onClick=${() => { setUnit(pt); setQty(1); }}>${pt.label}</${Chip}>`)}<${Chip} on=${!unit} onClick=${() => { setUnit(null); setQty(100); }}>${isDrink ? 'ml' : 'gramas'}</${Chip}></div>
         <div className="flex gap-2 items-center flex-wrap"><div className="qty"><button type="button" aria-label="Menos" onClick=${() => setQty(x => Math.max(unit ? 0.5 : 10, (+x || 0) - (unit ? 0.5 : 10)))}><${I} n="Minus" s=${16} /></button><input type="number" inputMode="decimal" value=${qty} onChange=${e => setQty(e.target.value)} aria-label="Quantidade" /><button type="button" aria-label="Mais" onClick=${() => setQty(x => (+x || 0) + (unit ? 0.5 : 10))}><${I} n="Plus" s=${16} /></button></div>

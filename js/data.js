@@ -292,10 +292,10 @@
     ['batata-doce', 'unidade média', 150], ['batata inglesa', 'unidade média', 140], ['mandioca', 'pedaço', 100], ['macarrão', 'pegador', 110], ['cuscuz', 'fatia', 100], ['tapioca', 'unidade (goma)', 50], ['wrap', 'unidade', 45],
     ['aveia', 'colher de sopa', 15], ['granola', 'colher de sopa', 12], ['whey', 'scoop', 30], ['iogurte', 'pote', 170], ['cottage', 'colher de sopa', 30], ['queijo minas', 'fatia', 30], ['muçarela', 'fatia', 20], ['requeijão', 'colher de sopa', 15],
     ['banana', 'unidade', 70], ['maçã', 'unidade', 130], ['laranja', 'unidade', 150], ['mamão', 'fatia', 150], ['morango', 'xícara', 140], ['melancia', 'fatia', 200], ['abacate', 'colher de sopa', 30],
-    ['azeite', 'colher de sopa', 13], ['pasta de amendoim', 'colher de sopa', 15], ['castanha', 'unidade', 4], ['amêndoas', 'punhado', 20], ['chia', 'colher de sopa', 10], ['manteiga', 'ponta de faca', 5], ['mel', 'colher de sopa', 20], ['açúcar', 'colher de chá', 5],
+    ['azeite', 'colher de sopa', 13], ['pasta de amendoim', 'colher de sopa', 15], ['castanha', 'unidade', 4], ['amêndoas', 'punhado', 20], ['chia', 'colher de sopa', 10], ['manteiga', 'ponta de faca', 5], ['mel', 'colher de sopa', 20], ['açúcar', 'colher de chá', 5], ['açúcar', 'colher de sopa', 12],
     ['alface', 'prato de sobremesa', 30], ['rúcula', 'prato de sobremesa', 30], ['tomate', 'unidade', 100], ['brócolis', 'xícara', 90], ['legumes', 'xícara', 90], ['couve', 'colher de servir', 40], ['abobrinha', 'colher de servir', 50],
     ['pizza', 'fatia', 110], ['hambúrguer', 'unidade', 200], ['batata frita', 'porção pequena', 100], ['chocolate', 'quadradinho', 10],
-    ['café', 'xícara (ml)', 100], ['chá', 'xícara (ml)', 200], ['água', 'copo (ml)', 250], ['suco', 'copo (ml)', 250], ['refrigerante', 'lata (ml)', 350], ['leite', 'copo (ml)', 250], ['água de coco', 'copo (ml)', 300], ['cerveja', 'lata (ml)', 350], ['vinho', 'taça (ml)', 150], ['energético', 'lata (ml)', 250], ['isotônico', 'garrafa (ml)', 500], ['bebida vegetal', 'copo (ml)', 200],
+    ['café com leite', 'copo (ml)', 200], ['café com leite', 'xícara (ml)', 150], ['café', 'xícara (ml)', 100], ['chá', 'xícara (ml)', 200], ['água', 'copo (ml)', 250], ['suco', 'copo (ml)', 250], ['refrigerante', 'lata (ml)', 350], ['leite', 'copo (ml)', 250], ['água de coco', 'copo (ml)', 300], ['cerveja', 'lata (ml)', 350], ['vinho', 'taça (ml)', 150], ['energético', 'lata (ml)', 250], ['isotônico', 'garrafa (ml)', 500], ['bebida vegetal', 'copo (ml)', 200],
   ];
   function portionsFor(food) {
     const n = food.name.toLowerCase();
