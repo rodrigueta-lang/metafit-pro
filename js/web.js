@@ -71,7 +71,7 @@
     window.MF_WEB = { email: session.user.email, aiLimit: AI_LIMIT, logout: async () => { await sb.auth.signOut(); location.reload(); } };
     document.getElementById('auth')?.remove();
     const files = ['js/icons.js', 'js/data.js', 'js/engine.js', 'js/app.js'];
-    (function next(i) { if (i >= files.length) return; const s = document.createElement('script'); s.src = files[i]; s.onload = () => next(i + 1); s.onerror = () => showError('Falha ao carregar o app. Verifique a internet e recarregue.'); document.body.appendChild(s); })(0);
+    (function next(i) { if (i >= files.length) return; const s = document.createElement('script'); s.src = files[i] + '?v=' + Date.now(); s.onload = () => next(i + 1); s.onerror = () => showError('Falha ao carregar o app. Verifique a internet e recarregue.'); document.body.appendChild(s); })(0);
   }
   function showError(t) { const el = document.getElementById('auth-msg'); if (el) { el.textContent = t; el.className = 'flag bad'; } }
   function showOk(t) { const el = document.getElementById('auth-msg'); if (el) { el.textContent = t; el.className = 'flag ok'; } }
