@@ -262,4 +262,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .check input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--brand); flex: none }
 .warn-box { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #ffd166 25%, var(--card)); border-left: 4px solid #e0a100 }
 
+.quick { padding: 14px; border-radius: 16px; background: color-mix(in srgb, var(--pri) 7%, var(--card)) }
+
 @tailwind utilities;

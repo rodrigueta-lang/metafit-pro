@@ -476,7 +476,7 @@
         <div className="panel"><div className="flex items-center justify-between"><b>Impacto glicêmico</b><${GiBadge} gi=${gi} /></div><p className="text-sm mt-2">${draft.tip || M.tipFor({ p: tot.p, gi, plate: pl })}</p>${(draft.warnings || []).length ? html`<p className="bad-t text-sm mt-2">Atenção: ${draft.warnings.join(', ')}</p>` : null}</div>
         <${PlateCheck} pl=${pl} verdict=${verdict} />
       </div>
-      <div className="flex gap-2 mt-4 flex-wrap"><${Btn} onClick=${() => onSave(Object.assign({}, draft, { gi, plate: pl }))} disabled=${!items.length}><${I} n="Check" s=${18} />Salvar no diário</${Btn}><${Btn} kind="ghost" onClick=${onCancel}>Cancelar</${Btn}></div>
+      <div className="flex gap-2 mt-4 flex-wrap"><${Btn} onClick=${() => onSave(Object.assign({}, draft, { gi, plate: pl }))} disabled=${!items.length}><${I} n="Check" s=${18} />${draft.editId ? 'Salvar alterações' : 'Salvar no diário'}</${Btn}><${Btn} kind="ghost" onClick=${onCancel}>Cancelar</${Btn}></div>
     </div>`;
   }
   function PlateCheck({ pl, verdict }) {
@@ -523,6 +523,13 @@
           <${Btn} kind="soft" disabled=${!grams} onClick=${() => { onAdd(M.foodMacro(sel, grams)); setSel(null); }}><${I} n="Plus" s=${16} />Adicionar</${Btn}></div></div>` : null}
     </div>`;
   }
+  const slotName = () => { const h = new Date().getHours(); return h < 10 ? 'Café da manhã' : h < 15 ? 'Almoço' : h < 18 ? 'Lanche' : h < 22 ? 'Jantar' : 'Ceia'; };
+  // alimentos que a pessoa mais registra nos últimos 30 dias (1 toque para adicionar)
+  function frequentFoods() {
+    const all = Store.allDays(), cnt = {}, last = {};
+    Object.keys(all).sort().slice(-30).forEach(k => (all[k].meals || []).forEach(ml => (ml.items || []).forEach(it => { cnt[it.name] = (cnt[it.name] || 0) + 1; last[it.name] = it; })));
+    return Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 10).map(n => last[n]);
+  }
   function TextLog({ onDraft }) {
     const S = useStore();
     const [t, setT] = useState('');
@@ -536,10 +543,13 @@
         finally { setBusy(false); }
       } else offline();
     };
-    const offline = () => { const r = M.parseText(t); if (r.unknown.length) toast('Não reconheci: ' + r.unknown.join(', ') + '. Adicione pela busca.', 'warn'); onDraft({ name: 'Refeição', items: r.items, source: 'texto' }); setT(''); };
-    return html`<div className="mt-4"><span className="lbl">Ou escreva o que comeu e bebeu</span>
-      <div className="flex gap-2 flex-wrap"><textarea className="inp flex-1 min-w-[14rem]" rows="2" placeholder="Ex.: 2 ovos, 1 pão francês e café com leite" value=${t} onChange=${e => setT(e.target.value)}></textarea>
-      <${Btn} kind="soft" onClick=${go} disabled=${busy || !t.trim()}>${busy ? html`<span className="spin"></span>` : html`<${I} n="Check" s=${16} />`}Calcular</${Btn}></div></div>`;
+    const offline = () => { const r = M.parseText(t); if (r.unknown.length) toast('Não reconheci: ' + r.unknown.join(', ') + '. Adicione pela busca.', 'warn'); onDraft({ name: slotName(), items: r.items, source: 'texto' }); setT(''); };
+    const freq = frequentFoods();
+    return html`<div className="mt-4 quick"><b className="h3">O que você comeu ou bebeu?</b>
+      <div className="flex gap-2 flex-wrap mt-2"><textarea className="inp flex-1 min-w-[14rem]" rows="2" enterKeyHint="go" placeholder="Escreva do seu jeito: 2 ovos, 1 pão e café com leite" value=${t} onChange=${e => setT(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } }}></textarea>
+      <${Btn} kind="hot" onClick=${go} disabled=${busy || !t.trim()}>${busy ? html`<span className="spin"></span>` : html`<${I} n="Plus" s=${16} />`}Adicionar</${Btn}></div>
+      ${freq.length ? html`<div className="mt-3"><span className="lbl">Mais registrados (1 toque)</span><div className="flex flex-wrap gap-2">${freq.map(it => html`<${Chip} key=${it.name} onClick=${() => onDraft({ name: slotName(), items: [Object.assign({}, it)], source: 'rapido' })}>${it.name.replace(/\s*\(.*\)/, '')} · ${it.g}${/bebida/.test(it.group || '') ? ' ml' : ' g'}</${Chip}>`)}</div></div>` : null}
+      <p className="text-xs muted mt-2">Depois de adicionar, dá para mudar as gramas, tirar ou incluir itens antes de salvar.</p></div>`;
   }
 
   function Diary({ params, go }) {
@@ -582,9 +592,15 @@
     }
     function save(d) {
       const meal = M.buildMeal(d.items, { name: d.name || 'Refeição', gi: d.gi, plate: d.plate, tip: d.tip, photoId: d.photoId, source: d.source });
+      if (d.editId) {
+        Object.assign(meal, { id: d.editId, time: d.time || meal.time });
+        Store.setDay(k, x => Object.assign({}, x, { meals: x.meals.map(o => o.id === d.editId ? meal : o) }));
+        setDraft(null); setPreview(null); toast('Refeição atualizada.'); return;
+      }
       Store.setDay(k, x => Object.assign({}, x, { meals: x.meals.concat(meal) }));
       setDraft(null); setPreview(null); toast('Refeição salva.');
     }
+    const edit = ml => { setPreview(null); setDraft({ editId: ml.id, time: ml.time, name: ml.name, items: (ml.items || []).map(x => Object.assign({}, x)), photoId: ml.photoId, source: ml.source }); setTimeout(() => { const el = document.querySelector('.scan'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); };
     const favAdd = f => { Store.setDay(k, x => Object.assign({}, x, { meals: x.meals.concat(M.buildMeal(f.items, { name: f.name, source: 'favorito' })) })); toast(f.name + ' registrado.'); };
     const favs = S.favs.filter(f => !f.deleted);
     const isFav = ml => favs.some(f => f.name === ml.name && f.kcal === ml.kcal);
@@ -599,7 +615,7 @@
           <${Card} className="scan">
             <div className="flex items-start gap-3 flex-wrap">
               <div className="flex-1 min-w-[14rem]"><h2 className="h2 flex items-center gap-2"><${I} n="Camera" />Scanner de prato</h2><p className="muted mt-1">${AI.ready && AI.images && S.settings.ai ? 'O Claude identifica os alimentos, estima gramas, calorias, macros e o impacto na glicemia.' : 'Sem Claude nesta visualização: você monta o prato pela busca, e o app calcula tudo.'}</p></div>
-              <div className="flex gap-2 flex-wrap"><${Btn} kind="hot" onClick=${() => camRef.current.click()} disabled=${busy}><${I} n="Camera" s=${18} />Tirar foto</${Btn}><${Btn} kind="soft" onClick=${() => galRef.current.click()} disabled=${busy}><${I} n="Image" s=${18} />Enviar arquivo</${Btn}><${Btn} kind="ghost" onClick=${() => setDraft({ name: 'Refeição', items: [], source: 'manual' })} disabled=${busy}><${I} n="Plus" s=${18} />Manual</${Btn}></div>
+              <div className="flex gap-2 flex-wrap"><${Btn} kind="hot" onClick=${() => camRef.current.click()} disabled=${busy}><${I} n="Camera" s=${18} />Tirar foto</${Btn}><${Btn} kind="soft" onClick=${() => galRef.current.click()} disabled=${busy}><${I} n="Image" s=${18} />Enviar arquivo</${Btn}><${Btn} kind="ghost" onClick=${() => setDraft({ name: slotName(), items: [], source: 'manual' })} disabled=${busy}><${I} n="Plus" s=${18} />Manual</${Btn}></div>
               <input ref=${camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
               <input ref=${galRef} type="file" accept="image/*" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
             </div>
@@ -615,7 +631,7 @@
               <div className="flex-1 min-w-0"><div className="flex items-center gap-2 flex-wrap"><b className="truncate">${ml.name}</b><${GiBadge} gi=${ml.gi} /></div>
                 <p className="text-sm muted">${ml.time || ''} · ${ml.kcal} kcal · P ${r0(ml.p)} g · C ${r0(ml.c)} g · G ${r0(ml.f)} g</p>
                 <p className="text-sm mt-1">${ml.tip}</p></div>
-              <div className="flex flex-col gap-1"><button className=${'icon-btn ' + (isFav(ml) ? 'text-pri' : '')} aria-label="Favoritar" onClick=${() => toggleFav(ml)}><${I} n="Star" s=${18} /></button><button className="icon-btn" aria-label="Apagar" onClick=${async () => { if (await ask('Apagar "' + ml.name + '" deste dia?', 'Apagar')) { Store.setDay(k, x => Object.assign({}, x, { meals: x.meals.filter(y => y.id !== ml.id), deleted: (x.deleted || []).concat(ml.id) })); if (ml.photoId) Photos.del(ml.photoId); } }}><${I} n="Trash2" s=${18} /></button></div>
+              <div className="flex flex-col gap-1"><button className="icon-btn" aria-label="Editar" onClick=${() => edit(ml)}><${I} n="Pencil" s=${18} /></button><button className=${'icon-btn ' + (isFav(ml) ? 'text-pri' : '')} aria-label="Favoritar" onClick=${() => toggleFav(ml)}><${I} n="Star" s=${18} /></button><button className="icon-btn" aria-label="Apagar" onClick=${async () => { if (await ask('Apagar "' + ml.name + '" deste dia?', 'Apagar')) { Store.setDay(k, x => Object.assign({}, x, { meals: x.meals.filter(y => y.id !== ml.id), deleted: (x.deleted || []).concat(ml.id) })); if (ml.photoId) Photos.del(ml.photoId); } }}><${I} n="Trash2" s=${18} /></button></div>
             </li>`)}</ul>` : html`<p className="empty">Nenhuma refeição registrada neste dia.</p>`}
           </${Card}>
         </div>
