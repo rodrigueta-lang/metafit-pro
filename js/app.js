@@ -44,7 +44,7 @@
   }
   function Bar({ value, max, color = 'var(--pri)' }) {
     const pct = Math.max(0, Math.min(100, max ? value / max * 100 : 0));
-    return html`<div className="bar"><i style=${{ width: pct + '%', background: color }}></i></div>`;
+    return html`<div className="bar"><i style=${{ transform: 'translateX(' + (pct - 100) + '%)', background: color }}></i></div>`;
   }
 
   function Modal({ open, onClose, title, children, wide }) {
@@ -386,12 +386,32 @@
         : html`<button className=${'person flex-1 ' + (pf.id === Store.pid ? 'on' : '')} onClick=${async () => { await Store.switchTo(pf.id); onClose(); go('hoje'); toast('Agora usando: ' + Store.profileName(pf.id) + '.'); }}><span className="av">${Store.profileName(pf.id).slice(0, 1).toUpperCase()}</span><span className="flex-1 text-left font-semibold">${Store.profileName(pf.id)}</span>${pf.id === Store.pid ? html`<span className="text-sm">em uso</span>` : null}</button><button className="icon-btn" aria-label=${'Renomear ' + Store.profileName(pf.id)} onClick=${() => setEdit(pf.id)}><${I} n="User" s=${18} /></button>`}
       </div>`)}</div>
       <form className="flex gap-2 mt-4" onSubmit=${async e => { e.preventDefault(); const v = name.trim(); if (!v) return; setName(''); onClose(); await Store.addProfile(v); go('hoje'); toast('Perfil de ' + v + ' criado. Responda o questionário.'); }}><input className="inp" placeholder="Nome da pessoa (ex.: Patrícia)" value=${name} onChange=${e => setName(e.target.value)} /><${Btn} type="submit" kind="hot"><${I} n="Plus" s=${16} />Adicionar</${Btn}></form>
+      <${Btn} kind="ghost" className="mt-3 w-full" onClick=${() => { onClose(); go('perfil'); }}><${I} n="User" s=${16} />Meu perfil e preferências</${Btn}>
     </${Modal}>`;
   }
 
   // =====================================================================
   // HOJE
   // =====================================================================
+  // animação: número do placar sobe contando (400 ms; direto se o usuário pede menos movimento)
+  function CountUp({ value }) {
+    const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } };
+    const [n, setN] = useState(() => still() ? value : 0);
+    const cur = useRef(n);
+    useEffect(() => {
+      if (still()) { cur.current = value; setN(value); return; }
+      const from = cur.current, t0 = performance.now();
+      let id = requestAnimationFrame(function step(t) {
+        const x = Math.max(0, Math.min(1, (t - t0) / 400));
+        cur.current = Math.round(from + (value - from) * (1 - Math.pow(1 - x, 3)));
+        setN(cur.current);
+        if (x < 1) id = requestAnimationFrame(step);
+      });
+      return () => cancelAnimationFrame(id);
+    }, [value]);
+    return n.toLocaleString('pt-BR');
+  }
+
   function Today({ go }) {
     const S = useStore();
     const p = S.profile, m = metrics(p);
@@ -413,12 +433,12 @@
         <div className="board-grid">
           <div>
             <p className="sub board-top"><span>${left >= 0 ? 'Restam para hoje' : 'Acima da meta hoje'}</span>${(() => { const n = streak(Store.allDays()); return n >= 2 ? html`<span className="streak"><${I} n="Flame" s=${16} />${n} dias seguidos</span>` : null; })()}</p>
-            <p className=${'score ' + (left < 0 ? 'over' : '')}>${Math.abs(r0(left)).toLocaleString('pt-BR')}</p>
+            <p className=${'score ' + (left < 0 ? 'over' : '')}><${CountUp} value=${Math.abs(r0(left))} /></p>
             <p className="sub mt-1">kcal de ${m.kcal.toLocaleString('pt-BR')} · ${day.meals.length} ${day.meals.length === 1 ? 'refeição' : 'refeições'}</p>
             <p className="cheer">${CHEER[new Date().getDate() % CHEER.length]}</p>
           </div>
           <div className="lanes">
-            ${[['Calorias', tot.kcal, m.kcal, 'kcal', '#ff8a5c'], ['Proteína', tot.p, m.protein, 'g', '#5be3b4'], ['Água', day.water / 1000, m.waterMl / 1000, 'L', '#8cc8ff'], ['Carbo', tot.c, m.carb, 'g', '#ffd166']].map(([l, v, mx, u, c]) => html`<div key=${l} className="lane"><span>${l}</span><div className="track"><i style=${{ width: Math.min(100, mx ? v / mx * 100 : 0) + '%', background: c }}></i></div><b>${u === 'L' ? r1(v) : r0(v)}<span className="sub"> / ${u === 'L' ? r1(mx) : mx} ${u}</span></b></div>`)}
+            ${[['Calorias', tot.kcal, m.kcal, 'kcal', '#ff8a5c'], ['Proteína', tot.p, m.protein, 'g', '#5be3b4'], ['Água', day.water / 1000, m.waterMl / 1000, 'L', '#8cc8ff'], ['Carbo', tot.c, m.carb, 'g', '#ffd166']].map(([l, v, mx, u, c]) => html`<div key=${l} className="lane"><span>${l}</span><div className="track"><i style=${{ transform: 'translateX(' + (Math.min(100, mx ? v / mx * 100 : 0) - 100) + '%)', background: c }}></i></div><b>${u === 'L' ? r1(v) : r0(v)}<span className="sub"> / ${u === 'L' ? r1(mx) : mx} ${u}</span></b></div>`)}
           </div>
         </div>
       </section>
@@ -1148,7 +1168,7 @@
       <header className="top"><div className="brand"><span className="logo">M</span><b>MetaFit Pro</b></div><div className="flex items-center gap-1"><span className="muted text-xs flex items-center gap-1"><${I} n=${st === 'nuvem' ? 'Cloud' : 'CloudOff'} s=${14} /></span><button className="who-sm" aria-label=${'Trocar pessoa, usando ' + Store.profileName()} onClick=${() => setPeople(true)}><span className="av">${Store.profileName().slice(0, 1).toUpperCase()}</span>${Store.profileName()}</button></div></header>
       <${PeopleModal} open=${people} onClose=${() => setPeople(false)} go=${go} />
       <main className="main">${Store.storageError ? html`<p className="flag bad mb-4">O armazenamento deste navegador está cheio e os últimos dados podem não ter sido salvos aqui. Exporte um backup no Perfil e apague fotos antigas.</p>` : null}<${Page} key=${route + Store.pid} go=${go} params=${params} /></main>
-      <nav className="bottom">${NAV.filter(n => n[0] !== 'perfil').map(([r, l, ic]) => html`<button key=${r} className=${route === r ? 'on' : ''} onClick=${() => go(r)}><${I} n=${ic} s=${22} /><span>${l}</span></button>`)}</nav>
+      <nav className=${'bottom' + (route === 'perfil' ? ' none' : '')} style=${{ '--i': Math.max(0, NAV.findIndex(n => n[0] === route)) }}>${NAV.filter(n => n[0] !== 'perfil').map(([r, l, ic]) => html`<button key=${r} className=${route === r ? 'on' : ''} onClick=${() => go(r)}><${I} n=${ic} s=${22} /><span>${l}</span></button>`)}</nav>
       ${wiz ? html`<${Wizard} onDone=${() => { setWiz(false); Store.update('settings', s => Object.assign({}, s, { wizardDone: true, onboarded: true })); }} />` : null}
       <div className="toasts" aria-live="polite">${toasts.map(t => html`<div key=${t.id} className=${'toast ' + t.kind}>${t.msg}</div>`)}</div>
       ${dlg ? html`<div className="modal-bg"><div className="modal" role="alertdialog" aria-modal="true"><p className="text-lg">${dlg.text}</p><div className="flex gap-2 mt-4 justify-end"><${Btn} kind="ghost" onClick=${() => { dlg.res(false); setDlg(null); }}>Cancelar</${Btn}><${Btn} kind=${/apagar|descartar/i.test(dlg.okLabel) ? 'danger' : 'pri'} onClick=${() => { dlg.res(true); setDlg(null); }}>${dlg.okLabel}</${Btn}></div></div></div>` : null}
