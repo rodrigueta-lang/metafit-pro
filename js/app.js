@@ -145,6 +145,54 @@
   const mmss = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
 
+
+  // ---------- esteira 12-3-30 (inclinação 12%, ~4,8 km/h, 30 min) com subida gradual ----------
+  const T1230 = [
+    { n: 'Leve', inc: 6, kmh: 4.5, min: 15 },
+    { n: 'Médio', inc: 8, kmh: 4.5, min: 20 },
+    { n: 'Forte', inc: 10, kmh: 4.8, min: 25 },
+    { n: '12-3-30', inc: 12, kmh: 4.8, min: 30 },
+  ];
+  function Esteira1230({ onDone }) {
+    const S = useStore();
+    const done = +S.settings.t1230Done || 0;
+    const auto = Math.min(3, Math.floor(done / 3)); // sobe de nível a cada 3 sessões concluídas
+    const [lv, setLv] = useState(auto);
+    const L = T1230[lv];
+    const t = useCountdown();
+    const [started, setStarted] = useState(false);
+    const record = mins => {
+      if (mins < 1) { toast('Menos de 1 minuto: não registrei.', 'warn'); return; }
+      const k = dkey();
+      Store.setDay(k, x => Object.assign({}, x, { cardio: (x.cardio || []).concat({ type: '12-3-30', min: mins, inc: L.inc, kmh: L.kmh, at: Date.now() }) }));
+      if (mins >= L.min) Store.update('settings', st => Object.assign({}, st, { t1230Done: (+st.t1230Done || 0) + 1 }));
+      if (onDone) onDone(mins);
+      if (mins >= L.min) confetti();
+      toast(mins + ' min de esteira registrados.');
+    };
+    useEffect(() => { if (started && !t.active) { setStarted(false); record(L.min); } }, [t.active]);
+    return html`<${Card} className="tread">
+      <div className="flex items-center justify-between gap-2 flex-wrap"><h3 className="h3 flex items-center gap-2"><${I} n="TrendingUp" />Esteira 12-3-30</h3><span className="pill">${done} ${done === 1 ? 'sessão feita' : 'sessões feitas'}</span></div>
+      <p className="muted text-sm mt-1">Caminhada inclinada que viralizou: queima gordura sem impacto nos joelhos. Você começa mais leve e sobe de nível a cada 3 sessões completas.</p>
+      <div className="mt-3"><${Seg} options=${T1230.map((x, i) => [i, x.n])} value=${lv} onChange=${v => { if (!t.active) setLv(v); }} /></div>
+      <div className="tread-grid mt-3">
+        <div><small>Inclinação</small><b>${L.inc}%</b></div>
+        <div><small>Velocidade</small><b>${String(L.kmh).replace('.', ',')} km/h</b><small>${(L.kmh / 1.609).toFixed(1).replace('.', ',')} mph</small></div>
+        <div><small>Tempo</small><b>${L.min} min</b></div>
+      </div>
+      <div className="flex items-center gap-3 mt-3 flex-wrap">
+        <b className="timer">${t.active ? mmss(t.left) : mmss(L.min * 60)}</b>
+        ${!t.active ? html`<${Btn} kind="hot" onClick=${() => { setStarted(true); t.start(L.min * 60); }}><${I} n="Play" s=${16} />Começar</${Btn}>` : html`${t.running ? html`<${Btn} kind="soft" onClick=${t.pause}><${I} n="Pause" s=${16} />Pausar</${Btn}>` : html`<${Btn} kind="soft" onClick=${t.resume}><${I} n="Play" s=${16} />Continuar</${Btn}>`}<${Btn} kind="ghost" onClick=${() => { const m = Math.round((L.min * 60 - t.left) / 60); setStarted(false); t.stop(); record(m); }}>Encerrar</${Btn}>`}
+      </div>
+      <ul className="text-sm muted mt-3 space-y-1">
+        <li>• Não se segure no corrimão: tira o esforço e força os ombros.</li>
+        <li>• Passos curtos, corpo reto, olhando para a frente. Aqueça 3 min sem inclinação.</li>
+        <li>• Ritmo certo: dá para falar frases curtas. Se faltar ar, baixe a inclinação.</li>
+        <li>• Tontura, dor no peito ou na panturrilha: pare na hora.</li>
+      </ul>
+    </${Card}>`;
+  }
+
   // ---------- guia do exercício (para leigos) ----------
   const ytUrl = name => 'https://www.youtube.com/results?search_query=' + encodeURIComponent('como fazer ' + name + ' academia execução correta');
   function GuideBody({ exId }) {
@@ -196,7 +244,7 @@
   }
   function streak(all) {
     let n = 0, k = dkey();
-    const has = d => d && ((d.meals || []).length || (d.workout && d.workout.done) || (d.water || 0) > 0);
+    const has = d => d && ((d.meals || []).length || (d.workout && d.workout.done) || (d.cardio || []).length || (d.water || 0) > 0);
     if (!has(all[k])) k = M.addDays(k, -1);
     while (has(all[k])) { n++; k = M.addDays(k, -1); }
     return n;
@@ -795,6 +843,7 @@
         <ul className="mt-3 text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, M.repsFor(e.reps, ph, e.exId), M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between gap-2"><button className="link" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted whitespace-nowrap">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph, e.exId)} · ${sug ? sug.next + ' kg' : (M.startLoad(e.exId, p) || {}).label || '—'}</span></li>`; })}</ul>
       </${Card}>`; })}</div>
       ${sortedDays.length > plan.days.length ? html`<p className="muted mt-3 text-sm">Dias além da divisão (${sortedDays.slice(plan.days.length).map(d => WD[d]).join(', ')}): caminhada ou bike leve de ${Math.min(30, (p.cardioMin || 20) + 10)} min e alongamento.</p>` : null}
+      <div className="mt-4"><${Esteira1230} /></div>
       <div className="mt-4"><${MusicCard} /></div>
       <${GuideLibrary} />
       <${GuideModal} exId=${guide} onClose=${() => setGuide(null)} />
@@ -870,6 +919,8 @@
         ${w.cardioMin ? html`<p className="ok-t text-sm mt-2 font-semibold">${w.cardioMin} min de cardio registrados.</p>` : null}
         <${Btn} kind="ghost" className="mt-2" onClick=${() => upd(wk => Object.assign({}, wk, { cardioMin: Math.max(wk.cardioMin || 0, cardioSet) }))}>Marcar ${cardioSet} min como feitos</${Btn}>
       </${Card}>
+      <p className="muted text-sm mt-4">Ou faça o cardio na esteira 12-3-30:</p>
+      <div className="mt-2"><${Esteira1230} onDone=${mins => upd(wk => Object.assign({}, wk, { cardioMin: (wk.cardioMin || 0) + mins }))} /></div>
       <${Btn} className="w-full mt-4" onClick=${finish}><${I} n="Check" s=${18} />Finalizar treino</${Btn}>
       ${rest.active ? html`<div className="rest" role="status"><div><span className="text-sm">Descanso</span><b className="timer">${mmss(rest.left)}</b></div><div className="flex gap-2"><button className="icon-btn light" onClick=${() => rest.add(15)}>+15s</button><button className="icon-btn light" onClick=${rest.running ? rest.pause : rest.resume} aria-label="Pausar descanso"><${I} n=${rest.running ? 'Pause' : 'Play'} /></button><button className="icon-btn light" onClick=${rest.stop} aria-label="Pular descanso"><${I} n="X" /></button></div></div>` : null}
       <${GuideModal} exId=${guide} onClose=${() => setGuide(null)} />

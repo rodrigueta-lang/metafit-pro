@@ -292,4 +292,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .tabs button:first-child:nth-last-child(4), .tabs button:first-child:nth-last-child(4) ~ button { padding: 0 16px }
 .panel .chip, .quick .chip, .panel .btn-soft, .quick .btn-soft, .meal .btn-soft { background: var(--card) }
 
+.tread-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px }
+.tread-grid > div { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; border-radius: 16px; background: var(--soft); text-align: center }
+.tread-grid b { font-family: Archivo, system-ui, sans-serif; font-size: 22px; line-height: 1.1 }
+.tread-grid small { font-size: 12px; color: var(--ink2) }
+.pill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--soft) }
+
 @tailwind utilities;
