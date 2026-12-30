@@ -85,9 +85,9 @@
     box.innerHTML = `
       <div class="auth-wrap">
         <section class="auth-hero">
-          <span class="logo">M</span>
-          <h1 class="h1">MetaFit Pro</h1>
-          <p>Foto do prato vira calorias e impacto na glicemia. Treino montado para o seu objetivo, com guia de cada aparelho. Cardápio da semana e lista de compras.</p>
+          <img src="brand/logo.svg" alt="MetaFit" class="auth-logo">
+          <h1 class="auth-title">Coma melhor, mexa-se e cuide da sua saúde.</h1>
+          <p>Comida por foto, treinos simples e suplementos explicados. Um dia de cada vez.</p>
         </section>
         <form class="card auth-card" id="auth-form" novalidate>
           <div class="seg auth-tabs"><button type="button" class="${signup ? '' : 'on'}" data-m="login">Entrar</button><button type="button" class="${signup ? 'on' : ''}" data-m="signup">Criar conta</button></div>

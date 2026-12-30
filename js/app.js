@@ -13,6 +13,13 @@
       nodes.map(([tag, attrs], i) => React.createElement(tag, Object.assign({ key: i }, attrs))));
   }
 
+  // ícones só de apresentação
+  Object.assign(window.MF_ICONS || {}, {
+    ChevronDown: [['path', { d: 'm6 9 6 6 6-6' }]],
+    Heart: [['path', { d: 'M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.700-2-4.5-2A5.500 5.500 0 0 0 2 8.500c0 2.300 1.500 4 3 5.500l7 7Z' }]],
+    Activity: [['path', { d: 'M22 12h-4l-3 9L9 3l-3 9H2' }]],
+  });
+
   // ---------- estado global ----------
   function useStore() {
     const [, force] = useState(0);
@@ -31,7 +38,7 @@
   const Num = ({ value, onChange, step = 'any', min, max, placeholder, id }) => html`<input id=${id} className="inp" type="number" inputMode="decimal" step=${step} min=${min} max=${max} placeholder=${placeholder} value=${value ?? ''} onChange=${e => onChange(e.target.value === '' ? '' : +e.target.value)} />`;
   const Seg = ({ options, value, onChange }) => html`<div className="seg">${options.map(([v, l]) => html`<button type="button" key=${v} className=${value === v ? 'on' : ''} onClick=${() => onChange(v)}>${l}</button>`)}</div>`;
   const Chip = ({ on, children, onClick }) => html`<button type="button" className=${'chip ' + (on ? 'on' : '')} onClick=${onClick}>${children}</button>`;
-  const Title = ({ children, sub, right }) => html`<div className="flex items-end justify-between gap-3 mb-4 flex-wrap"><div><h1 className="h1">${children}</h1>${sub ? html`<p className="muted mt-1">${sub}</p>` : null}</div>${right}</div>`;
+  const Title = ({ children, sub, right }) => html`<div className="title flex items-end justify-between gap-3 mb-4 flex-wrap"><div><h1 className="h1">${children}</h1>${sub ? html`<p className="muted mt-1">${sub}</p>` : null}</div>${right}</div>`;
   const GiBadge = ({ gi }) => html`<span className=${'badge gi-' + (gi === 'Alto' ? 'a' : gi === 'Médio' ? 'm' : 'b')}>IG ${gi || '—'}</span>`;
 
   function Ring({ value, max, label, unit, color, size = 100 }) {
@@ -60,6 +67,14 @@
         ${children}
       </div></div>`;
   }
+
+  // ---------- cartão recolhível e segmentos ----------
+  function Fold({ icon, title, sub, children, open, id }) {
+    return html`<details id=${id} className="fold" open=${open}>
+      <summary><span className="fold-ic"><${I} n=${icon} /></span><span className="fold-t"><b>${title}</b>${sub ? html`<small>${sub}</small>` : null}</span><${I} n="ChevronDown" /></summary>
+      <div className="fold-body">${children}</div></details>`;
+  }
+  const SubNav = ({ items, value, go }) => html`<div className="subnav">${items.map(([r, l]) => html`<button key=${r} className=${value === r ? 'on' : ''} aria-current=${value === r ? 'page' : undefined} onClick=${() => go(r)}>${l}</button>`)}</div>`;
 
   // ---------- gráficos SVG ----------
   function useWidth(ref) {
@@ -194,6 +209,14 @@
   }
 
 
+  // ---------- consentimento antes de enviar a primeira foto para a IA ----------
+  const photoConsent = async () => {
+    if (Store.S.settings.aiPhotoConsent) return true;
+    const ok = await ask('Para analisar fotos, o MetaFit envia a imagem ao Claude, uma IA da Anthropic. Vão junto suas restrições alimentares e, na foto de suplemento, sexo, idade, peso, objetivo, dieta, remédios, gestação, doença nos rins e os suplementos que você já toma. A resposta é uma estimativa e não substitui médico ou nutricionista. Você pode desligar a IA em Perfil, Ajustes.', 'Concordo');
+    if (ok) Store.update('settings', s => Object.assign({}, s, { aiPhotoConsent: Date.now() }));
+    return ok;
+  };
+
   // ---------- suplementos e vitaminas ----------
   const nrm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const findSupp = q => { const n = nrm(q); if (!n) return null; return D.SUPPS.find(x => nrm(x.name).includes(n) || n.includes(nrm(x.name)) || x.alias.some(a => n.includes(nrm(a)) || nrm(a).includes(n))) || null; };
@@ -247,6 +270,7 @@
     const onFile = async file => {
       if (!file) return;
       if (!canAI || !AI.images) { toast('A foto precisa do Claude ligado. Digite o nome do suplemento.', 'warn'); return; }
+      if (!(await photoConsent())) { toast('Foto não enviada. Você pode digitar o nome do suplemento.', 'warn'); return; }
       setBusy(true);
       try {
         const img = await M.shrink(file, 1400, 0.85);
@@ -258,9 +282,9 @@
     const toggle = sid => Store.setDay(k, d => Object.assign({}, d, { supps: (d.supps || []).includes(sid) ? d.supps.filter(x => x !== sid) : (d.supps || []).concat(sid) }));
     const alerts = suppAlerts(list, p);
     return html`<div>
-      <${Title} sub="Fotografe o pote: o app explica o que é, se vale a pena e os cuidados">Suplementos e vitaminas</${Title}>
+      <${Title} sub="O que é, se vale a pena e os cuidados">Suplementos</${Title}>
       <${Card}>
-        <div className="flex gap-2 flex-wrap"><${Btn} kind="hot" onClick=${() => camRef.current.click()} disabled=${busy}><${I} n="Camera" s=${18} />Fotografar o pote</${Btn}><${Btn} kind="soft" onClick=${() => galRef.current.click()} disabled=${busy}><${I} n="Image" s=${18} />Da galeria</${Btn}></div>
+        <div className="grid gap-2"><${Btn} kind="hot" onClick=${() => camRef.current.click()} disabled=${busy}><${I} n="Camera" s=${18} />Fotografar o pote</${Btn}><${Btn} kind="soft" onClick=${() => galRef.current.click()} disabled=${busy}><${I} n="Image" s=${18} />Da galeria</${Btn}></div>
         <input ref=${camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
         <input ref=${galRef} type="file" accept="image/*" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
         <form className="flex gap-2 mt-3" onSubmit=${e => { e.preventDefault(); lookup(); }}><input className="inp" placeholder="Ou digite: creatina, vitamina D, berberina…" value=${q} onChange=${e => setQ(e.target.value)} /><${Btn} kind="soft" type="submit" disabled=${busy || !q.trim()}>Ver</${Btn}></form>
@@ -280,9 +304,9 @@
         </li>`)}</ul>
         <p className="text-sm muted mt-3">${taken.length} de ${list.length} tomados hoje.</p>` : html`<p className="muted mt-2">Nenhum ainda. Fotografe o pote ou digite o nome acima.</p>`}
       </${Card}>
-      <${Card} className="mt-4"><h2 className="h2">Guia rápido</h2><p className="muted text-sm mt-1">Os 16 mais comuns, com o que os estudos dizem.</p>
-        <div className="grid sm:grid-cols-2 gap-2 mt-3">${D.SUPPS.map(b => html`<button key=${b.id} className="fav" onClick=${() => { setRes(fromBase(b)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><span>${b.name}</span><span className=${'badge ' + EV[b.ev][1]}>${b.ev}</span></button>`)}</div>
-      </${Card}>
+      <div className="mt-4"><${Fold} icon="Sparkles" title="Guia rápido" sub="Os 16 mais comuns, sem enrolação">
+        <div className="grid sm:grid-cols-2 gap-2">${D.SUPPS.map(b => html`<button key=${b.id} className="fav" onClick=${() => { setRes(fromBase(b)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><span>${b.name}</span><span className=${'badge ' + EV[b.ev][1]}>${b.ev}</span></button>`)}</div>
+      </${Fold}></div>
     </div>`;
   }
   // cartão na tela Hoje
@@ -487,7 +511,7 @@
     };
     const steps = [
       html`<div className="space-y-4"><p className="lead">Vamos montar seu plano. São 7 perguntas rápidas.</p>
-        <${Field} label="Seu nome"><input className="inp" value=${f.name || ''} onChange=${e => set('name', e.target.value)} placeholder="Ex.: Rodrigo" /></${Field}>
+        <${Field} label="Seu nome"><input className="inp" value=${f.name || ''} onChange=${e => set('name', e.target.value)} placeholder="Ex.: Ana" /></${Field}>
         <${Field} as="div" label="Sexo"><${Seg} options=${[['m', 'Masculino'], ['f', 'Feminino']]} value=${f.sex} onChange=${v => set('sex', v)} /></${Field}>
         <${Field} label="Idade"><${Num} value=${f.age} onChange=${v => set('age', v)} /></${Field}></div>`,
       html`<div className="space-y-4"><div className="grid grid-cols-2 gap-3"><${Field} label="Peso (kg)"><${Num} value=${f.weight} onChange=${v => set('weight', v)} step="0.1" /></${Field}><${Field} label="Altura (cm)"><${Num} value=${f.height} onChange=${v => set('height', v)} /></${Field}></div>
@@ -536,7 +560,7 @@
         ${edit === pf.id ? html`<form className="flex gap-2 flex-1" onSubmit=${e => { e.preventDefault(); const v = e.target.elements.nm.value.trim(); if (v) Store.renameProfile(pf.id, v); setEdit(null); }}><input name="nm" className="inp" defaultValue=${Store.profileName(pf.id)} autoFocus /><${Btn} type="submit" kind="soft"><${I} n="Check" s=${16} /></${Btn}></form>`
         : html`<button className=${'person flex-1 ' + (pf.id === Store.pid ? 'on' : '')} onClick=${async () => { await Store.switchTo(pf.id); onClose(); go('hoje'); toast('Agora usando: ' + Store.profileName(pf.id) + '.'); }}><span className="av">${Store.profileName(pf.id).slice(0, 1).toUpperCase()}</span><span className="flex-1 text-left font-semibold">${Store.profileName(pf.id)}</span>${pf.id === Store.pid ? html`<span className="text-sm">em uso</span>` : null}</button><button className="icon-btn" aria-label=${'Renomear ' + Store.profileName(pf.id)} onClick=${() => setEdit(pf.id)}><${I} n="User" s=${18} /></button>`}
       </div>`)}</div>
-      <form className="flex gap-2 mt-4" onSubmit=${async e => { e.preventDefault(); const v = name.trim(); if (!v) return; setName(''); onClose(); await Store.addProfile(v); go('hoje'); toast('Perfil de ' + v + ' criado. Responda o questionário.'); }}><input className="inp" placeholder="Nome da pessoa (ex.: Patrícia)" value=${name} onChange=${e => setName(e.target.value)} /><${Btn} type="submit" kind="hot"><${I} n="Plus" s=${16} />Adicionar</${Btn}></form>
+      <form className="flex gap-2 mt-4" onSubmit=${async e => { e.preventDefault(); const v = name.trim(); if (!v) return; setName(''); onClose(); await Store.addProfile(v); go('hoje'); toast('Perfil de ' + v + ' criado. Responda o questionário.'); }}><input className="inp" placeholder="Nome da pessoa (ex.: João)" value=${name} onChange=${e => setName(e.target.value)} /><${Btn} type="submit" kind="hot"><${I} n="Plus" s=${16} />Adicionar</${Btn}></form>
       <${Btn} kind="ghost" className="mt-3 w-full" onClick=${() => { onClose(); go('perfil'); }}><${I} n="User" s=${16} />Meu perfil e preferências</${Btn}>
     </${Modal}>`;
   }
@@ -563,6 +587,10 @@
     return n.toLocaleString('pt-BR');
   }
 
+  function Dial({ pct, color, children }) {
+    const C = 2 * Math.PI * 25, v = Math.max(0, Math.min(1, pct || 0));
+    return html`<span className="dial"><svg className="r" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true"><circle cx="28" cy="28" r="25" fill="none" stroke="#E9EDE3" strokeWidth="6" />${v > 0 ? html`<circle cx="28" cy="28" r="25" fill="none" stroke=${color} strokeWidth="6" strokeLinecap="round" strokeDasharray=${C} strokeDashoffset=${C * (1 - v)} transform="rotate(-90 28 28)" />` : null}</svg>${children}</span>`;
+  }
   function Today({ go }) {
     const S = useStore();
     const p = S.profile, m = metrics(p);
@@ -575,49 +603,64 @@
     const sched = plan ? M.scheduleMap(p, plan) : {};
     const todayIdx = sched[wd];
     const isGym = (p.gymDays || []).includes(wd);
+    const gymDay = isGym && plan && todayIdx >= 0 ? plan.days[todayIdx] : null;
+    const done = !!day.workout?.done;
     const lost = lastEvo ? r1((p.startWeight || p.weight) - lastEvo.weight) : 0;
     const left = m.kcal - tot.kcal;
+    const hour = new Date().getHours();
+    const hello = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
+    const n = streak(Store.allDays());
+    const supps = S.settings.supps || [], taken = (day.supps || []).filter(x => supps.some(y => y.sid === x)).length;
+    const got = badges(S).filter(b => b.ok).length;
+    const water = ml => Store.setDay(k, d => Object.assign({}, d, { water: Math.max(0, d.water + ml) }));
+    const openWater = () => { const el = document.getElementById('f-agua'); if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } };
     return html`<div>
-      <${Title} sub=${WDL[wd] + ', ' + fmtD(k)} right=${html`<${Btn} kind="hot" onClick=${() => go('comida', { scan: true })}><${I} n="Camera" s=${18} />Escanear prato</${Btn}>`}>${p.name ? 'Olá, ' + p.name : 'Seu dia'}</${Title}>
-      ${!S.settings.onboarded ? html`<${Card} className="mb-4 welcome"><div className="flex gap-3 items-start"><${I} n="Sparkles" s=${26} className="text-pri" /><div className="flex-1"><b>Bem-vindo ao MetaFit Pro.</b><p className="mt-1">Responda 7 perguntas rápidas (peso, altura, objetivo, dieta, o que você come, experiência e dias de academia) para o app calcular suas metas, montar o cardápio e o treino.</p><div className="flex gap-2 mt-3 flex-wrap"><${Btn} onClick=${() => go('perfil', { wizard: true })}>Montar meu plano</${Btn}><${Btn} kind="ghost" onClick=${() => Store.update('settings', s => Object.assign({}, s, { onboarded: true }))}>Agora não</${Btn}></div></div></div></${Card}>` : null}
-      <section className="board mb-4" aria-label="Placar do dia">
-        <div className="board-grid">
-          <div>
-            <p className="sub board-top"><span>${left >= 0 ? 'Restam para hoje' : 'Acima da meta hoje'}</span>${(() => { const n = streak(Store.allDays()); return n >= 2 ? html`<span className="streak"><${I} n="Flame" s=${16} />${n} dias seguidos</span>` : null; })()}</p>
-            <p className=${'score ' + (left < 0 ? 'over' : '')}><${CountUp} value=${Math.abs(r0(left))} /></p>
-            <p className="sub mt-1">kcal de ${m.kcal.toLocaleString('pt-BR')} · ${day.meals.length} ${day.meals.length === 1 ? 'refeição' : 'refeições'}</p>
-            <p className="cheer">${CHEER[new Date().getDate() % CHEER.length]}</p>
-          </div>
-          <div className="lanes">
-            ${[['Calorias', tot.kcal, m.kcal, 'kcal', '#ff8a5c'], ['Proteína', tot.p, m.protein, 'g', '#5be3b4'], ['Água', day.water / 1000, m.waterMl / 1000, 'L', '#8cc8ff'], ['Carbo', tot.c, m.carb, 'g', '#ffd166']].map(([l, v, mx, u, c]) => html`<div key=${l} className="lane"><span>${l}</span><div className="track"><i style=${{ transform: 'translateX(' + (Math.min(100, mx ? v / mx * 100 : 0) - 100) + '%)', background: c }}></i></div><b>${u === 'L' ? r1(v) : r0(v)}<span className="sub"> / ${u === 'L' ? r1(mx) : mx} ${u}</span></b></div>`)}
-          </div>
+      <section className="hoje-hero" aria-label="Resumo do dia">
+        <h1 className="hello">${hello}${p.name ? ', ' + p.name : ''}</h1>
+        <p className="hoje-date">${WDL[wd]}, ${fmtD(k)}</p>
+        <div className="hero-num">
+          <p>${left >= 0 ? 'Ainda dá para comer' : 'Passou da meta em'}</p>
+          <p className=${'score ' + (left < 0 ? 'over' : '')}><${CountUp} value=${Math.abs(r0(left))} /><small>kcal</small></p>
+          <p className="hoje-date">de ${m.kcal.toLocaleString('pt-BR')} kcal no dia</p>
         </div>
+        ${n >= 2 ? html`<div className="pill-row"><span className="streak"><${I} n="Flame" s=${16} />${n} dias seguidos</span></div>` : null}
       </section>
-      <div className="mb-4"><${Recommend} k=${k} compact /></div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <${Card} className="tint-water">
-          <div className="flex items-center justify-between"><h2 className="h2 flex items-center gap-2"><${I} n="Droplet" className="text-water" />Água</h2><b>${r1(day.water / 1000)} / ${m.waterL} L</b></div>
-          <${Bar} value=${day.water} max=${m.waterMl} color="var(--water)" />
-          <div className="grid grid-cols-3 gap-2 mt-3">${[250, 500, 750].map(ml => html`<${Btn} key=${ml} kind="soft" onClick=${() => { Store.setDay(k, d => Object.assign({}, d, { water: d.water + ml })); }}>+${ml} ml</${Btn}>`)}</div>
-          <${Btn} kind="ghost" className="mt-2 w-full" onClick=${() => Store.setDay(k, d => Object.assign({}, d, { water: Math.max(0, d.water - 250) }))}><${I} n="Minus" s=${16} />Desfazer 250 ml</${Btn}>
-        </${Card}>
-        <${Card} className="tint-hot">
-          <h2 className="h2 flex items-center gap-2"><${I} n="Dumbbell" />Treino de hoje</h2>
-          ${isGym && plan && todayIdx >= 0 ? html`<p className="mt-2 text-lg font-bold">${plan.days[todayIdx].name}</p><p className="muted">${plan.days[todayIdx].exercises.length} exercícios + ${p.cardioMin} min de cardio</p>${day.workout?.done ? html`<p className="ok-t mt-2 font-semibold">Concluído hoje.</p>` : html`<${Btn} className="mt-3 w-full" onClick=${() => go('treino', { start: true })}><${I} n="Play" s=${18} />Começar treino</${Btn}>`}` : html`<p className="mt-2 muted">${isGym ? 'Monte seu treino na aba Treino.' : 'Dia de descanso. Caminhar 30 min ajuda na recuperação e na glicemia.'}</p><${Btn} kind="soft" className="mt-3" onClick=${() => go('treino')}>Ver treino da semana</${Btn}>`}
-        </${Card}>
-        <${Card} className="tint-mint">
-          <h2 className="h2 flex items-center gap-2"><${I} n="Scale" />Peso</h2>
-          ${lastEvo ? html`<p className="mt-2"><b className="big">${lastEvo.weight}</b> kg <span className="muted">em ${fmtD(lastEvo.date)}</span></p><p className=${lost > 0 ? 'ok-t font-semibold' : 'muted'}>${lost > 0 ? '−' + lost + ' kg desde o início' : 'Registre toda semana no mesmo horário.'}</p>` : html`<p className="mt-2 muted">Nenhuma pesagem ainda.</p>`}
-          <p className="muted text-sm mt-1">IMC ${m.imc} · ${m.imcLabel}</p>
-          <${Btn} kind="soft" className="mt-3" onClick=${() => go('evolucao', { add: true })}><${I} n="Plus" s=${16} />Registrar evolução</${Btn}>
-        </${Card}>
-        <${SuppToday} k=${k} go=${go} />
-        <${Card}>
-          <h2 className="h2 flex items-center gap-2"><${I} n="Utensils" />Refeições de hoje</h2>
-          ${day.meals.length ? html`<ul className="mt-2 divide">${day.meals.map(ml => html`<li key=${ml.id} className="py-2 flex justify-between gap-2"><span className="truncate">${ml.name}</span><span className="muted whitespace-nowrap">${ml.kcal} kcal</span></li>`)}</ul>` : html`<p className="mt-2 muted">Nada registrado. Tire foto do prato ou registre do cardápio.</p>`}
-          <${Btn} kind="soft" className="mt-3" onClick=${() => go('comida')}>Abrir diário</${Btn}>
-        </${Card}>
+      <div className="rings3">
+        <button className="mini" onClick=${() => go('comida')}><${Dial} pct=${tot.p / m.protein} color="var(--brand)"><${I} n="Utensils" /></${Dial}><b>${r0(tot.p)}/${m.protein} g</b><small>Proteína</small></button>
+        <button className="mini" onClick=${openWater}><${Dial} pct=${day.water / m.waterMl} color="var(--water)"><${I} n="Droplet" className="text-water" /></${Dial}><b>${String(r1(day.water / 1000)).replace('.', ',')}/${String(r1(m.waterMl / 1000)).replace('.', ',')} L</b><small>Água</small></button>
+        <button className="mini" onClick=${() => go('treino')}><${Dial} pct=${done ? 1 : 0} color="var(--sun)"><${I} n=${done ? 'Check' : 'Activity'} /></${Dial}><b>${done ? 'Feito' : gymDay ? 'A fazer' : 'Descanso'}</b><small>Treino</small></button>
       </div>
+      <div className="actions">
+        <button className="act main-act" onClick=${() => go('comida', { scan: true })}><span className="fold-ic"><${I} n="Camera" /></span><span>Registrar comida</span><span><${I} n="ChevronRight" /></span></button>
+        <button className="act" onClick=${() => go('treino')}><span className="fold-ic"><${I} n="Activity" /></span><span>Treino de hoje</span></button>
+        <button className="act" onClick=${() => go('suplementos')}><span className="fold-ic"><${I} n="Pill" /></span><span>Suplementos</span></button>
+      </div>
+      ${!S.settings.onboarded ? html`<${Card} className="mb-4 welcome"><b>Falta montar o seu plano</b><p className="mt-1">São 7 perguntas rápidas para ajustar metas, cardápio e treino a você.</p><div className="flex gap-2 mt-3 flex-wrap"><${Btn} onClick=${() => go('perfil', { wizard: true })}>Montar meu plano</${Btn}><${Btn} kind="ghost" onClick=${() => Store.update('settings', s => Object.assign({}, s, { onboarded: true }))}>Agora não</${Btn}></div></${Card}>` : null}
+      <h2 className="sec">Mais do seu dia</h2>
+      <div className="stack">
+        <${Fold} icon="Sparkles" title="O que comer agora" sub="Uma sugestão que cabe no seu dia"><${Recommend} k=${k} compact /></${Fold}>
+        <${Fold} id="f-agua" icon="Droplet" title="Água" sub=${String(r1(day.water / 1000)).replace('.', ',') + ' de ' + String(m.waterL).replace('.', ',') + ' L'}>
+          <${Bar} value=${day.water} max=${m.waterMl} color="var(--water)" />
+          <div className="grid grid-cols-3 gap-2 mt-3">${[250, 500, 750].map(ml => html`<${Btn} key=${ml} kind="soft" onClick=${() => water(ml)}>+${ml} ml</${Btn}>`)}</div>
+          <${Btn} kind="ghost" className="mt-2 w-full" onClick=${() => water(-250)}><${I} n="Minus" s=${16} />Desfazer 250 ml</${Btn}>
+        </${Fold}>
+        <${Fold} icon="Utensils" title="Refeições de hoje" sub=${day.meals.length + (day.meals.length === 1 ? ' registrada' : ' registradas') + ' · carbo ' + r0(tot.c) + ' de ' + m.carb + ' g'}>
+          ${day.meals.length ? html`<ul className="divide">${day.meals.map(ml => html`<li key=${ml.id} className="py-2 flex justify-between gap-2"><span className="truncate">${ml.name}</span><span className="muted whitespace-nowrap">${ml.kcal} kcal</span></li>`)}</ul>` : html`<p className="muted">Nada registrado ainda. Uma foto do prato já resolve.</p>`}
+          <${Btn} kind="soft" className="mt-3 w-full" onClick=${() => go('comida')}>Abrir diário</${Btn}>
+        </${Fold}>
+        <${Fold} icon="Activity" title=${gymDay ? gymDay.name : 'Dia de descanso'} sub=${done ? 'Concluído hoje' : gymDay ? gymDay.exercises.length + ' exercícios + ' + p.cardioMin + ' min de cardio' : 'Uma caminhada leve ajuda'}>
+          ${gymDay && !done ? html`<${Btn} className="w-full" onClick=${() => go('treino', { start: true })}><${I} n="Play" s=${18} />Começar treino</${Btn}>` : html`<p className="muted mb-3">${done ? 'Muito bem, treino de hoje feito.' : isGym ? 'Monte seu treino na aba Treinar.' : 'Caminhar 30 min ajuda na recuperação e na glicemia.'}</p><${Btn} kind="soft" className="w-full" onClick=${() => go('treino')}>Ver treino da semana</${Btn}>`}
+        </${Fold}>
+        <${Fold} icon="Scale" title="Peso" sub=${lastEvo ? lastEvo.weight + ' kg em ' + fmtD(lastEvo.date) + (lost > 0 ? ' · −' + lost + ' kg' : '') : 'Nenhuma pesagem ainda'}>
+          <p className="muted">IMC ${m.imc} · ${m.imcLabel}. Pese-se toda semana no mesmo horário.</p>
+          <${Btn} kind="soft" className="mt-3 w-full" onClick=${() => go('evolucao', { add: true })}><${I} n="Plus" s=${16} />Registrar peso e medidas</${Btn}>
+        </${Fold}>
+        <${Fold} icon="Pill" title="Tomou hoje?" sub=${supps.length ? taken + ' de ' + supps.length + ' suplementos' : 'Nenhum suplemento cadastrado'}><${SuppToday} k=${k} go=${go} /></${Fold}>
+        <${Fold} icon="Trophy" title="Conquistas" sub=${got + ' desbloqueadas'}>
+          <div className="badges">${badges(S).map(b => html`<div key=${b.id} className=${'badge-card ' + (b.ok ? 'ok' : '')}><span className="b-ic"><${I} n=${b.ok ? b.icon : 'Lock'} s=${20} /></span><b>${b.name}</b><small>${b.desc}</small></div>`)}</div>
+        </${Fold}>
+      </div>
+      <p className="cheer">${CHEER[new Date().getDate() % CHEER.length]}</p>
     </div>`;
   }
 
@@ -746,7 +789,8 @@
       setPreview(thumb.dataUrl);
       const photoId = 'meal-' + M.uid();
       await Photos.put(photoId, thumb.dataUrl).catch(() => { });
-      if (AI.ready && AI.images && S.settings.ai) {
+      const aiOn = AI.ready && AI.images && S.settings.ai;
+      if (aiOn && await photoConsent()) {
         setBusy(true); setStream('');
         ctlRef.current = new AbortController();
         try {
@@ -758,7 +802,7 @@
           setDraft({ name: 'Refeição da foto', items: [], photoId, source: 'foto' });
         } finally { setBusy(false); }
       } else {
-        toast('Claude indisponível nesta visualização: monte o prato pela busca abaixo.', 'warn');
+        toast(aiOn ? 'Foto não enviada: monte o prato pela busca abaixo.' : 'Claude indisponível nesta visualização: monte o prato pela busca abaixo.', 'warn');
         setDraft({ name: 'Refeição da foto', items: [], photoId, source: 'foto' });
       }
     }
@@ -781,16 +825,16 @@
       else { Store.set('favs', S.favs.concat({ id: M.uid(), name: ml.name, items: ml.items, kcal: ml.kcal, p: ml.p })); toast('Salvo nos favoritos.'); }
     };
     return html`<div>
-      <${Title} sub="Foto do prato, registro rápido e água" right=${html`<div className="flex items-center gap-1"><button className="icon-btn" aria-label="Dia anterior" onClick=${() => setK(M.addDays(k, -1))}><${I} n="ChevronLeft" /></button><input type="date" className="inp w-auto" value=${k} max=${dkey()} onChange=${e => e.target.value && setK(e.target.value)} /><button className="icon-btn" aria-label="Próximo dia" disabled=${k >= dkey()} onClick=${() => setK(M.addDays(k, 1))}><${I} n="ChevronRight" /></button></div>`}>Diário</${Title}>
+      <${Title} right=${html`<div className="flex items-center gap-1"><button className="icon-btn" aria-label="Dia anterior" onClick=${() => setK(M.addDays(k, -1))}><${I} n="ChevronLeft" /></button><input type="date" className="inp w-auto" value=${k} max=${dkey()} onChange=${e => e.target.value && setK(e.target.value)} /><button className="icon-btn" aria-label="Próximo dia" disabled=${k >= dkey()} onClick=${() => setK(M.addDays(k, 1))}><${I} n="ChevronRight" /></button></div>`}>Diário</${Title}>
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">
           <${Card} className="scan">
-            <div className="flex items-start gap-3 flex-wrap">
-              <div className="flex-1 min-w-[14rem]"><h2 className="h2 flex items-center gap-2"><${I} n="Camera" />Scanner de prato</h2><p className="muted mt-1">${AI.ready && AI.images && S.settings.ai ? 'O Claude identifica os alimentos, estima gramas, calorias, macros e o impacto na glicemia.' : 'Sem Claude nesta visualização: você monta o prato pela busca, e o app calcula tudo.'}</p></div>
-              <div className="flex gap-2 flex-wrap"><${Btn} kind="hot" onClick=${() => camRef.current.click()} disabled=${busy}><${I} n="Camera" s=${18} />Tirar foto</${Btn}><${Btn} kind="soft" onClick=${() => galRef.current.click()} disabled=${busy}><${I} n="Image" s=${18} />Enviar arquivo</${Btn}><${Btn} kind="ghost" onClick=${() => setDraft({ name: slotName(), items: [], source: 'manual' })} disabled=${busy}><${I} n="Plus" s=${18} />Manual</${Btn}></div>
-              <input ref=${camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
-              <input ref=${galRef} type="file" accept="image/*" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
-            </div>
+            <h2 className="h2">Registrar refeição</h2>
+            <p className="muted text-sm mt-1">${AI.ready && AI.images && S.settings.ai ? 'Tire uma foto: o Claude estima calorias, proteína e o impacto na glicemia.' : 'Escreva o que comeu ou monte o prato pela busca. O app faz as contas.'} São estimativas, não orientação médica.</p>
+            <${Btn} kind="hot" className="w-full mt-3" onClick=${() => camRef.current.click()} disabled=${busy}><${I} n="Camera" s=${18} />Tirar foto do prato</${Btn}>
+            <div className="grid grid-cols-2 gap-2 mt-2"><${Btn} kind="ghost" onClick=${() => galRef.current.click()} disabled=${busy}><${I} n="Image" s=${18} />Galeria</${Btn}><${Btn} kind="ghost" onClick=${() => setDraft({ name: slotName(), items: [], source: 'manual' })} disabled=${busy}><${I} n="Plus" s=${18} />Manual</${Btn}></div>
+            <input ref=${camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
+            <input ref=${galRef} type="file" accept="image/*" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
             ${!draft && !busy ? html`<${TextLog} onDraft=${d => setDraft(d)} />` : null}
             ${preview || busy ? html`<div className="flex gap-4 mt-4 items-start flex-wrap">${preview ? html`<img src=${preview} alt="Prato" className="w-40 h-40 object-cover rounded-xl" />` : null}${busy ? html`<div className="flex-1 min-w-[12rem]"><p className="font-semibold flex items-center gap-2"><span className="spin"></span>Analisando o prato…</p><p className="muted text-sm mt-1">${stream ? 'Recebendo ' + stream.length + ' caracteres da análise' : 'Pode levar de 10 a 40 segundos.'}</p></div>` : null}</div>` : null}
             ${draft && !busy ? html`<div className="mt-4"><${MealEditor} draft=${draft} setDraft=${setDraft} onSave=${save} onCancel=${() => { setDraft(null); setPreview(null); }} /></div>` : null}
@@ -807,19 +851,17 @@
             </li>`)}</ul>` : html`<p className="empty">Nenhuma refeição registrada neste dia.</p>`}
           </${Card}>
         </div>
-        <div className="space-y-4">
-          ${k === dkey() ? html`<${Recommend} k=${k} />` : null}
-          <${Card}>
-            <h2 className="h2 flex items-center gap-2"><${I} n="Star" />Registro rápido</h2>
-            ${favs.length ? html`<ul className="mt-2 space-y-2">${favs.map(f => html`<li key=${f.id} className="flex items-center gap-2"><button className="fav flex-1" onClick=${() => favAdd(f)}><span className="truncate">${f.name}</span><span className="muted text-sm">${f.kcal} kcal</span></button><button className="icon-btn" aria-label="Tirar dos favoritos" onClick=${() => Store.set('favs', S.favs.map(x => x.id === f.id ? { id: x.id, deleted: true } : x))}><${I} n="X" s=${16} /></button></li>`)}</ul>` : html`<p className="muted mt-2 text-sm">Toque na estrela de uma refeição para salvar e registrar de novo com 1 clique.</p>`}
-          </${Card}>
-          <${Card}>
-            <div className="flex items-center justify-between"><h2 className="h2 flex items-center gap-2"><${I} n="Droplet" className="text-water" />Água</h2><b>${r1(day.water / 1000)} / ${m.waterL} L</b></div>
+        <div className="stack">
+          ${k === dkey() ? html`<${Fold} icon="Sparkles" title="O que comer agora" sub="Sugestão que cabe no seu dia"><${Recommend} k=${k} /></${Fold}>` : null}
+          <${Fold} icon="Star" title="Favoritos" sub="Registre de novo com um toque">
+            ${favs.length ? html`<ul className="mt-2 space-y-2">${favs.map(f => html`<li key=${f.id} className="flex items-center gap-2"><button className="fav flex-1" onClick=${() => favAdd(f)}><span className="truncate">${f.name}</span><span className="muted text-sm">${f.kcal} kcal</span></button><button className="icon-btn" aria-label="Tirar dos favoritos" onClick=${() => Store.set('favs', S.favs.map(x => x.id === f.id ? { id: x.id, deleted: true } : x))}><${I} n="X" s=${16} /></button></li>`)}</ul>` : html`<p className="muted mt-2 text-sm">Toque na estrela de uma refeição para salvar e registrar de novo com 1 toque.</p>`}
+          </${Fold}>
+          <${Fold} icon="Droplet" title="Água" sub=${r1(day.water / 1000) + ' de ' + m.waterL + ' L'}>
             <${Bar} value=${day.water} max=${m.waterMl} color="var(--water)" />
             <div className="grid grid-cols-3 gap-2 mt-3">${[200, 300, 500].map(ml => html`<${Btn} key=${ml} kind="soft" onClick=${() => Store.setDay(k, d => Object.assign({}, d, { water: d.water + ml }))}>+${ml}</${Btn}>`)}</div>
             <${Btn} kind="ghost" className="mt-2 w-full" onClick=${() => Store.setDay(k, d => Object.assign({}, d, { water: Math.max(0, d.water - 200) }))}>−200 ml</${Btn}>
-          </${Card}>
-          ${S.menu && M.mondayOf(k) === S.menu.weekStart ? html`<${Card}><h2 className="h2">Do cardápio de hoje</h2>${(() => { const di = (new Date(k + 'T12:00').getDay() + 6) % 7; const meals = S.menu.days[di] || []; return html`<ul className="mt-2 space-y-2">${meals.map(ml => html`<li key=${ml.id}><button className="fav w-full" onClick=${() => { Store.setDay(k, x => Object.assign({}, x, { meals: x.meals.concat(M.buildMeal(ml.items, { name: ml.name, source: 'cardapio' })) })); toast('Registrado: ' + ml.name); }}><span className="truncate"><span className="muted">${ml.slotLabel}:</span> ${ml.name}</span><span className="muted text-sm">${ml.kcal}</span></button></li>`)}</ul>`; })()}</${Card}>` : null}
+          </${Fold}>
+          ${S.menu && M.mondayOf(k) === S.menu.weekStart ? html`<${Fold} icon="CalendarDays" title="Do cardápio de hoje">${(() => { const di = (new Date(k + 'T12:00').getDay() + 6) % 7; const meals = S.menu.days[di] || []; return html`<ul className="mt-2 space-y-2">${meals.map(ml => html`<li key=${ml.id}><button className="fav w-full" onClick=${() => { Store.setDay(k, x => Object.assign({}, x, { meals: x.meals.concat(M.buildMeal(ml.items, { name: ml.name, source: 'cardapio' })) })); toast('Registrado: ' + ml.name); }}><span className="truncate"><span className="muted">${ml.slotLabel}:</span> ${ml.name}</span><span className="muted text-sm">${ml.kcal}</span></button></li>`)}</ul>`; })()}</${Fold}>` : null}
         </div>
       </div></div>`;
   }
@@ -849,15 +891,15 @@
     const stale = menu && (menu.sig ? menu.sig !== M.dietSig(p) : ((p.diet && p.diet !== 'equilibrada') || p.vegetarian));
     return html`<div>
       ${stale ? html`<div className="warn-box mb-4 flex items-center justify-between gap-2 flex-wrap"><span>Você mudou a dieta ou o que come. Este cardápio é do jeito antigo.</span><${Btn} kind="hot" onClick=${genOffline}><${I} n="RefreshCw" s=${16} />Refazer cardápio</${Btn}></div>` : null}
-      <${Title} sub=${'Meta: ' + m.kcal + ' kcal e ' + m.protein + ' g de proteína por dia, respeitando o que você come e não come'} right=${html`<div className="flex gap-2 flex-wrap">${menu ? html`<${Btn} kind="soft" onClick=${() => setShop(true)}><${I} n="ShoppingCart" s=${18} />Lista de compras</${Btn}>` : null}</div>`}>Cardápio da semana</${Title}>
-      <${Card} className="mb-4">
+      <${Title} sub=${m.kcal + ' kcal e ' + m.protein + ' g de proteína por dia'} right=${html`<div className="flex gap-2 flex-wrap">${menu ? html`<${Btn} kind="soft" onClick=${() => setShop(true)}><${I} n="ShoppingCart" s=${18} />Lista de compras</${Btn}>` : null}</div>`}>Cardápio da semana</${Title}>
+      <div className="mb-4"><${Fold} key=${menu ? 'has' : 'none'} icon="RefreshCw" title=${menu ? 'Gerar outro cardápio' : 'Criar meu cardápio'} sub="Respeita o que você come e não come" open=${!menu || undefined}>
         <div className="flex gap-2 flex-wrap items-center">
           ${AI.ready && S.settings.ai ? html`<${Btn} onClick=${genAI} disabled=${busy}><${I} n="Sparkles" s=${18} />${busy ? 'Montando…' : menu ? 'Novo cardápio com o Claude' : 'Gerar com o Claude'}</${Btn}>` : null}
           <${Btn} kind=${AI.ready && S.settings.ai ? 'soft' : 'pri'} onClick=${async () => { if (!menu || await ask('Gerar um cardápio novo substitui o atual. Continuar?', 'Gerar')) genOffline(); }} disabled=${busy}><${I} n="RefreshCw" s=${18} />${menu ? 'Novo cardápio (offline)' : 'Gerar cardápio'}</${Btn}>
           ${busy ? html`<span className="muted text-sm flex items-center gap-2"><span className="spin"></span>${prog ? prog + ' caracteres recebidos' : 'O Claude está pensando (até 1 min)…'}</span>` : null}
         </div>
         ${menu ? html`<p className="muted text-sm mt-2">Gerado ${menu.by === 'claude' ? 'pelo Claude' : 'pelo motor offline'} em ${new Date(menu.createdAt).toLocaleDateString('pt-BR')} · ${(p.restrictions || []).length ? 'sem: ' + p.restrictions.join(', ') : 'sem restrições cadastradas'}</p>` : null}
-      </${Card}>
+      </${Fold}></div>
       ${menu ? html`
         <div className="tabs mb-4">${WD.map((_, i) => { const lbl = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][i]; return html`<button key=${i} className=${di === i ? 'on' : ''} onClick=${() => setDi(i)}>${lbl}${i === todayIdx ? ' •' : ''}</button>`; })}</div>
         <div className="flex items-center gap-3 mb-3 flex-wrap"><b>${r0(dayTot.kcal)} kcal</b><span className="muted">P ${r0(dayTot.p)} g · C ${r0(dayTot.c)} g · G ${r0(dayTot.f)} g</span></div>
@@ -938,18 +980,30 @@
     if (view === 'live' && day.workout) return html`<${LiveWorkout} k=${k} onExit=${() => setView('plan')} />`;
     const sortedDays = (p.gymDays || []).slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
     return html`<div>
-      <${Title} sub=${(D.GOALS[p.goal] || D.GOALS.gordura).label + ' · ' + plan.split + ' · ' + sortedDays.map(d => WD[d]).join(', ') + ' · ' + p.workoutMin + ' min'} right=${html`<${Btn} onClick=${startToday}><${I} n="Play" s=${18} />${day.workout && !day.workout.done ? 'Continuar treino' : 'Treinar agora'}</${Btn}>`}>Treino</${Title}>
-      <${Card} className="mb-4"><div className="flex items-center gap-3 flex-wrap justify-between"><div><span className="eyebrow">Periodização · semana ${ph.week} de 8</span><p className="font-bold mt-1">${ph.name}</p><p className="muted text-sm">${ph.week <= 4 ? 'Faixas de repetição mais altas e progressão de carga quando bater o topo da faixa.' : ph.week <= 7 ? 'Repetições um pouco mais baixas, cargas mais pesadas.' : 'Semana leve: menos séries e cerca de 85% da carga para recuperar.'}</p></div>
-        <div className="flex gap-2 flex-wrap">${AI.ready && S.settings.ai ? html`<${Btn} kind="soft" onClick=${adapt} disabled=${busy}><${I} n="Sparkles" s=${16} />${busy ? 'Adaptando…' : 'Adaptar com o Claude'}</${Btn}>` : null}<${Btn} kind="ghost" onClick=${async () => { if (await ask('Remontar a divisão a partir dos seus dias de academia? O histórico de cargas continua salvo.', 'Remontar')) { Store.set('plan', M.makePlan(p)); toast('Divisão remontada.'); } }}><${I} n="RefreshCw" s=${16} />Remontar divisão</${Btn}></div></div>
-        ${plan.notes ? html`<p className="panel text-sm mt-3"><b>${plan.by === 'claude' ? 'Ajustes do Claude' : 'Observação'}:</b> ${plan.notes}</p>` : null}</${Card}>
-      <div className="grid gap-4 md:grid-cols-2">${plan.days.map((d, i) => { const wds = Object.entries(sched).filter(([, v]) => v === i).map(([w]) => WD[w]); return html`<${Card} key=${i}>
-        <div className="flex items-start justify-between gap-2"><div><span className="eyebrow">${wds.join(', ') || 'Extra'}</span><h3 className="h3 mt-1">${d.name}</h3></div><${Btn} kind="soft" onClick=${() => startDay(i)}><${I} n="Play" s=${16} />Iniciar</${Btn}></div>
-        <ul className="mt-3 text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, M.repsFor(e.reps, ph, e.exId), M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between gap-2"><button className="link" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted whitespace-nowrap">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph, e.exId)} · ${sug ? sug.next + ' kg' : (M.startLoad(e.exId, p) || {}).label || '—'}</span></li>`; })}</ul>
-      </${Card}>`; })}</div>
+      <${Title} sub=${plan.split + ' · ' + sortedDays.map(d => WD[d]).join(', ') + ' · ' + p.workoutMin + ' min'}>Treinar</${Title}>
+      <${Card} className="hero mb-4">
+        <p className="text-sm font-bold muted">${day.workout?.done ? 'Feito hoje' : sched[wd] >= 0 ? 'Treino de hoje' : 'Hoje é descanso'}</p>
+        <p className="big font-extrabold mt-1">${day.workout ? day.workout.name : sched[wd] >= 0 ? plan.days[sched[wd]].name : 'Respire e recupere'}</p>
+        <p className="muted text-sm mt-1">${sched[wd] >= 0 ? plan.days[sched[wd]].exercises.length + ' exercícios com passo a passo' : 'Se quiser se mexer, escolha um treino.'}</p>
+        <${Btn} kind="hot" className="w-full mt-4" onClick=${startToday}><${I} n="Play" s=${18} />${day.workout && !day.workout.done ? 'Continuar treino' : 'Treinar agora'}</${Btn}>
+      </${Card}>
+      <h2 className="sec">Sua semana</h2>
+      <div className="stack">${plan.days.map((d, i) => { const wds = Object.entries(sched).filter(([, v]) => v === i).map(([w]) => WD[w]); return html`<${Fold} key=${i} icon="CalendarDays" title=${d.name} sub=${(wds.join(', ') || 'Extra') + ' · ' + d.exercises.length + ' exercícios'}>
+        <ul className="text-sm divide">${d.exercises.map((e, j) => { const ex = D.EXERCISES[e.exId]; const sug = M.suggestLoad(e.exId, M.repsFor(e.reps, ph, e.exId), M.addDays(k, 1)); return html`<li key=${j} className="py-2 flex justify-between items-center gap-2"><button className="link py-2" onClick=${() => setGuide(e.exId)}>${ex.name}</button><span className="muted">${Math.max(1, e.sets + ph.setsAdd)}×${M.repsFor(e.reps, ph, e.exId)} · ${sug ? sug.next + ' kg' : (M.startLoad(e.exId, p) || {}).label || '—'}</span></li>`; })}</ul>
+        <${Btn} kind="soft" className="w-full mt-3" onClick=${() => startDay(i)}><${I} n="Play" s=${16} />Iniciar este treino</${Btn}>
+      </${Fold}>`; })}</div>
       ${sortedDays.length > plan.days.length ? html`<p className="muted mt-3 text-sm">Dias além da divisão (${sortedDays.slice(plan.days.length).map(d => WD[d]).join(', ')}): caminhada ou bike leve de ${Math.min(30, (p.cardioMin || 20) + 10)} min e alongamento.</p>` : null}
-      <div className="mt-4"><${Esteira1230} /></div>
-      <div className="mt-4"><${MusicCard} /></div>
-      <${GuideLibrary} />
+      <h2 className="sec mt-6">Extras</h2>
+      <div className="stack">
+        <${Fold} icon="TrendingUp" title="Caminhada na esteira 12-3-30" sub="Sem impacto, sobe aos poucos"><${Esteira1230} /></${Fold}>
+        <${Fold} icon="Music" title="Música do treino" sub="Sua playlist do Spotify"><${MusicCard} /></${Fold}>
+        <${Fold} icon="Dumbbell" title="Guia dos aparelhos" sub="Como fazer cada exercício"><${GuideLibrary} /></${Fold}>
+        <${Fold} icon="RefreshCw" title=${'Seu plano · semana ' + ph.week + ' de 8'} sub=${ph.name}>
+          <p className="muted text-sm">${ph.week <= 4 ? 'Faixas de repetição mais altas e progressão de carga quando bater o topo da faixa.' : ph.week <= 7 ? 'Repetições um pouco mais baixas, cargas mais pesadas.' : 'Semana leve: menos séries e cerca de 85% da carga para recuperar.'}</p>
+          ${plan.notes ? html`<p className="panel text-sm mt-3"><b>${plan.by === 'claude' ? 'Ajustes do Claude' : 'Observação'}:</b> ${plan.notes}</p>` : null}
+          <div className="flex gap-2 flex-wrap mt-3">${AI.ready && S.settings.ai ? html`<${Btn} kind="soft" onClick=${adapt} disabled=${busy}><${I} n="Sparkles" s=${16} />${busy ? 'Adaptando…' : 'Adaptar com o Claude'}</${Btn}>` : null}<${Btn} kind="ghost" onClick=${async () => { if (await ask('Remontar a divisão a partir dos seus dias de academia? O histórico de cargas continua salvo.', 'Remontar')) { Store.set('plan', M.makePlan(p)); toast('Divisão remontada.'); } }}><${I} n="RefreshCw" s=${16} />Remontar divisão</${Btn}></div>
+        </${Fold}>
+      </div>
       <${GuideModal} exId=${guide} onClose=${() => setGuide(null)} />
       <${Modal} open=${!!pick} onClose=${() => setPick(null)} title="Hoje não é dia de treino. Qual fazer?">
         <div className="space-y-2">${plan.days.map((d, i) => html`<button key=${i} className="fav w-full" onClick=${() => { setPick(null); startDay(i); }}><span>${d.name}</span><span className="muted text-sm">${d.exercises.length} exercícios</span></button>`)}</div>
@@ -1082,7 +1136,7 @@
     </form>`;
   }
 
-  function Evolution({ params }) {
+  function Evolution({ params, only }) {
     const S = useStore();
     const p = S.profile, m = metrics(p);
     const [add, setAdd] = useState(!!(params && params.add));
@@ -1107,26 +1161,26 @@
     const abdPts = evo.filter(e => +e.abd).map(e => ({ x: e.date, y: +e.abd }));
     const lost = wPts.length ? r1((+p.startWeight || wPts[0].y) - wPts[wPts.length - 1].y) : 0;
     return html`<div>
-      <${Title} sub="Peso, medidas, saúde, consistência e cargas" right=${html`<${Btn} onClick=${() => setAdd(true)}><${I} n="Plus" s=${18} />Registrar</${Btn}>`}>Evolução</${Title}>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        ${[['Peso atual', wPts.length ? wPts[wPts.length - 1].y + ' kg' : p.weight + ' kg'], ['Perdido', lost > 0 ? '−' + lost + ' kg' : '0 kg'], ['IMC', m.imc + ''], ['Consistência 14 dias', consist + '%']].map(([l, v]) => html`<div key=${l} className="stat"><span>${l}</span><b>${v}</b></div>`)}
+      <${Title} sub=${only === 'glicose' ? 'Jejum e pressão arterial' : 'Seu peso e sua constância'} right=${html`<${Btn} onClick=${() => setAdd(true)}><${I} n="Plus" s=${18} />Registrar</${Btn}>`}>${only === 'glicose' ? 'Glicose' : 'Evolução'}</${Title}>
+      ${only === 'glicose' ? html`<div>
+        <${Card} className="hero mb-4"><p className="text-sm font-bold muted">Última glicemia em jejum</p>
+          ${gPts.length ? html`<p className="score">${gPts[gPts.length - 1].y}<small>mg/dL</small></p><p className="muted text-sm">em ${fmtD(gPts[gPts.length - 1].x)}</p>` : html`<p className="big font-extrabold mt-1">Sem registro</p><p className="muted text-sm mt-1">Toque em Registrar para anotar a medida do seu aparelho ou exame.</p>`}</${Card}>
+        ${gPts.length ? M.healthFlags({ glucose: gPts[gPts.length - 1].y }).map(([k2, t], i) => html`<p key=${i} className=${'flag mb-4 ' + k2}>${t}</p>`) : null}
+        <div className="stack"><${Card}><h2 className="h2 mb-2">Glicemia em jejum (mg/dL)</h2><${LineChart} series=${[{ name: 'Glicemia', color: 'var(--warn)', points: gPts }]} goal=${99} /><p className="muted text-sm mt-1">Linha tracejada: 99 mg/dL (limite do normal)</p></${Card}><${Card}><h2 className="h2 mb-2">Pressão arterial (mmHg)</h2><${LineChart} series=${[{ name: 'Sistólica', color: 'var(--bad)', points: sysPts }, { name: 'Diastólica', color: 'var(--water)', points: diaPts }]} /></${Card}></div>
+        <p className="muted text-sm mt-4">O app só organiza o que você anota. Ele não faz diagnóstico: leve os números ao seu médico.</p>
+      </div>` : html`<div>
+      <div className="grid grid-cols-2 gap-3 mb-4">
+        ${[['Peso atual', wPts.length ? wPts[wPts.length - 1].y + ' kg' : p.weight + ' kg'], ['Perdido', lost > 0 ? '−' + lost + ' kg' : '0 kg'], ['IMC', m.imc + ''], ['Constância 14 dias', consist + '%']].map(([l, v]) => html`<div key=${l} className="stat"><span>${l}</span><b>${v}</b></div>`)}
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="stack">
         <${Card}><h2 className="h2 mb-2">Peso (kg)</h2><${LineChart} series=${[{ name: 'Peso', color: 'var(--pri)', points: wPts }]} unit="" goal=${p.goalWeight ? +p.goalWeight : null} />${p.goalWeight ? html`<p className="muted text-sm mt-1">Linha tracejada: meta de ${p.goalWeight} kg</p>` : null}</${Card}>
-        <${Card}><h2 className="h2 mb-2">IMC</h2><${LineChart} series=${[{ name: 'IMC', color: 'var(--sup)', points: imcPts }]} goal=${24.9} /><p className="muted text-sm mt-1">Linha tracejada: 24,9 (limite do peso normal)</p></${Card}>
-        <${Card}><h2 className="h2 mb-1">Calorias por dia</h2><p className="muted text-sm mb-2">Últimos 14 dias · linha = meta ${m.kcal} kcal · laranja = acima de 10%</p><${DayBars} rows=${kcalRows} target=${m.kcal} color="var(--pri)" unit="kcal" /></${Card}>
-        <${Card}><h2 className="h2 mb-1">Proteína por dia</h2><p className="muted text-sm mb-2">Últimos 14 dias · linha = meta ${m.protein} g</p><${DayBars} rows=${protRows} target=${m.protein} color="var(--sup)" unit="g" /></${Card}>
-        <${Card}><div className="flex items-center justify-between gap-2 flex-wrap mb-2"><h2 className="h2">Carga por exercício</h2>${usedEx.length ? html`<select className="inp w-auto" value=${exId} onChange=${e => setExSel(e.target.value)}>${usedEx.map(id => html`<option key=${id} value=${id}>${D.EXERCISES[id]?.name || id}</option>`)}</select>` : null}</div>
-          ${exId ? html`<${LineChart} series=${[{ name: 'Maior carga (kg)', color: 'var(--pri)', points: M.loadHistory(exId).map(q => ({ x: q.x, y: q.y })) }, { name: '1RM estimado', color: 'var(--sup)', points: M.loadHistory(exId).map(q => ({ x: q.x, y: q.e })) }]} />` : html`<p className="empty">Anote as cargas no treino guiado para ver a progressão.</p>`}</${Card}>
-        <${Card}><h2 className="h2 mb-2">Medidas (cm)</h2><${LineChart} series=${[{ name: 'Cintura', color: 'var(--pri)', points: waistPts }, { name: 'Abdômen', color: 'var(--warn)', points: abdPts }]} /></${Card}>
-        <${Card}><h2 className="h2 mb-2">Glicemia em jejum (mg/dL)</h2><${LineChart} series=${[{ name: 'Glicemia', color: 'var(--warn)', points: gPts }]} goal=${99} /><p className="muted text-sm mt-1">Linha tracejada: 99 mg/dL (limite do normal)</p></${Card}>
-        <${Card}><h2 className="h2 mb-2">Pressão arterial (mmHg)</h2><${LineChart} series=${[{ name: 'Sistólica', color: 'var(--bad)', points: sysPts }, { name: 'Diastólica', color: 'var(--water)', points: diaPts }]} /></${Card}>
-      </div>
-      <${Card} className="mt-4"><h2 className="h2 flex items-center gap-2"><${I} n="Trophy" />Conquistas</h2>
-        <div className="badges mt-3">${badges(S).map(b => html`<div key=${b.id} className=${'badge-card ' + (b.ok ? 'ok' : '')}><span className="b-ic"><${I} n=${b.ok ? b.icon : 'Lock'} s=${20} /></span><b>${b.name}</b><small>${b.desc}</small></div>`)}</div>
-      </${Card}>
-      <${Calendar} month=${month} setMonth=${setMonth} all=${all} evo=${evo} onPick=${setSel} />
-      <${Card} className="mt-4"><h2 className="h2 mb-2">Registros</h2>${evo.length ? html`<div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Data</th><th>Peso</th><th>Cintura</th><th>Abdômen</th><th>Braço</th><th>Coxa</th><th>Glicemia</th><th>Pressão</th><th></th></tr></thead><tbody>${evo.slice().reverse().map(e => html`<tr key=${e.id}><td>${fmtD(e.date)}</td><td>${e.weight}</td><td>${e.waist}</td><td>${e.abd}</td><td>${e.arm}</td><td>${e.thigh}</td><td>${e.glucose}</td><td>${e.sys ? e.sys + '/' + e.dia : ''}</td><td><button className="icon-btn" aria-label="Apagar registro" onClick=${async () => { if (await ask('Apagar o registro de ' + fmtD(e.date) + '?', 'Apagar')) { Store.set('evo', S.evo.map(x => x.id === e.id ? { id: x.id, deleted: true } : x)); (e.photoIds || []).forEach(id => Photos.del(id)); } }}><${I} n="Trash2" s=${16} /></button></td></tr>`)}</tbody></table></div>` : html`<p className="empty">Nenhum registro ainda.</p>`}</${Card}>
+        <${Fold} icon="Scale" title="Medidas e IMC" sub="Cintura, abdômen e índice"><div className="stack"><${Card}><h2 className="h2 mb-2">IMC</h2><${LineChart} series=${[{ name: 'IMC', color: 'var(--sup)', points: imcPts }]} goal=${24.9} /><p className="muted text-sm mt-1">Linha tracejada: 24,9 (limite do peso normal)</p></${Card}><${Card}><h2 className="h2 mb-2">Medidas (cm)</h2><${LineChart} series=${[{ name: 'Cintura', color: 'var(--pri)', points: waistPts }, { name: 'Abdômen', color: 'var(--warn)', points: abdPts }]} /></${Card}></div></${Fold}>
+        <${Fold} icon="Utensils" title="Alimentação" sub="Calorias e proteína em 14 dias"><div className="stack"><${Card}><h2 className="h2 mb-1">Calorias por dia</h2><p className="muted text-sm mb-2">Últimos 14 dias · linha = meta ${m.kcal} kcal · laranja = acima de 10%</p><${DayBars} rows=${kcalRows} target=${m.kcal} color="var(--pri)" unit="kcal" /></${Card}><${Card}><h2 className="h2 mb-1">Proteína por dia</h2><p className="muted text-sm mb-2">Últimos 14 dias · linha = meta ${m.protein} g</p><${DayBars} rows=${protRows} target=${m.protein} color="var(--sup)" unit="g" /></${Card}></div></${Fold}>
+        <${Fold} icon="Dumbbell" title="Cargas no treino" sub="Progresso por exercício"><${Card}><div className="flex items-center justify-between gap-2 flex-wrap mb-2"><h2 className="h2">Carga por exercício</h2>${usedEx.length ? html`<select className="inp w-auto" value=${exId} onChange=${e => setExSel(e.target.value)}>${usedEx.map(id => html`<option key=${id} value=${id}>${D.EXERCISES[id]?.name || id}</option>`)}</select>` : null}</div>
+          ${exId ? html`<${LineChart} series=${[{ name: 'Maior carga (kg)', color: 'var(--pri)', points: M.loadHistory(exId).map(q => ({ x: q.x, y: q.y })) }, { name: '1RM estimado', color: 'var(--sup)', points: M.loadHistory(exId).map(q => ({ x: q.x, y: q.e })) }]} />` : html`<p className="empty">Anote as cargas no treino guiado para ver a progressão.</p>`}</${Card}></${Fold}>
+        <${Fold} icon="CalendarDays" title="Histórico por dia" sub="O que você fez em cada data"><${Calendar} month=${month} setMonth=${setMonth} all=${all} evo=${evo} onPick=${setSel} /></${Fold}>
+        <${Fold} icon="Copy" title="Todos os registros" sub=${evo.length + (evo.length === 1 ? ' registro' : ' registros')}><${Card}><h2 className="h2 mb-2">Registros</h2>${evo.length ? html`<div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Data</th><th>Peso</th><th>Cintura</th><th>Abdômen</th><th>Braço</th><th>Coxa</th><th>Glicemia</th><th>Pressão</th><th></th></tr></thead><tbody>${evo.slice().reverse().map(e => html`<tr key=${e.id}><td>${fmtD(e.date)}</td><td>${e.weight}</td><td>${e.waist}</td><td>${e.abd}</td><td>${e.arm}</td><td>${e.thigh}</td><td>${e.glucose}</td><td>${e.sys ? e.sys + '/' + e.dia : ''}</td><td><button className="icon-btn" aria-label="Apagar registro" onClick=${async () => { if (await ask('Apagar o registro de ' + fmtD(e.date) + '?', 'Apagar')) { Store.set('evo', S.evo.map(x => x.id === e.id ? { id: x.id, deleted: true } : x)); (e.photoIds || []).forEach(id => Photos.del(id)); } }}><${I} n="Trash2" s=${16} /></button></td></tr>`)}</tbody></table></div>` : html`<p className="empty">Nenhum registro ainda.</p>`}</${Card}></${Fold}>
+      </div></div>`}
       <${Modal} open=${add} onClose=${() => setAdd(false)} title="Registrar evolução" wide><${EvoForm} onDone=${() => setAdd(false)} /></${Modal}>
       <${Modal} open=${!!sel} onClose=${() => setSel(null)} title=${sel ? WDL[M.parseD(sel).getDay()] + ', ' + fmtD(sel) : ''} wide>${sel ? html`<${DayDetail} k=${sel} all=${all} evo=${evo} />` : null}</${Modal}>
     </div>`;
@@ -1142,7 +1196,7 @@
     for (let i = 0; i < lead; i++) cells.push(null);
     for (let d = 1; d <= days; d++) cells.push(month + '-' + String(d).padStart(2, '0'));
     return html`<${Card} className="mt-4">
-      <div className="flex items-center justify-between mb-3"><h2 className="h2">Histórico por dia</h2><div className="flex items-center gap-1"><button className="icon-btn" aria-label="Mês anterior" onClick=${() => shift(-1)}><${I} n="ChevronLeft" /></button><b className="w-36 text-center capitalize">${first.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</b><button className="icon-btn" aria-label="Próximo mês" onClick=${() => shift(1)}><${I} n="ChevronRight" /></button></div></div>
+      <div className="flex items-center justify-between mb-3"><h2 className="h2">Histórico por dia</h2><div className="flex items-center gap-1"><button className="icon-btn" aria-label="Mês anterior" onClick=${() => shift(-1)}><${I} n="ChevronLeft" /></button><b className="w-44 text-center first-letter:uppercase inline-block">${first.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</b><button className="icon-btn" aria-label="Próximo mês" onClick=${() => shift(1)}><${I} n="ChevronRight" /></button></div></div>
       <div className="cal">${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(d => html`<span key=${d} className="cal-h">${d}</span>`)}
         ${cells.map((k, i) => { if (!k) return html`<span key=${'e' + i}></span>`; const d = all[k] || {}; const has = (d.meals || []).length || d.workout || d.water || evoDates.has(k); return html`<button key=${k} className=${'cal-d ' + (k === dkey() ? 'today ' : '') + (has ? 'has' : '')} disabled=${!has} onClick=${() => onPick(k)}><span>${+k.slice(8)}</span><span className="dots">${(d.meals || []).length ? html`<i className="dot-f"></i>` : null}${d.workout?.done ? html`<i className="dot-t"></i>` : null}${evoDates.has(k) ? html`<i className="dot-e"></i>` : null}</span></button>`; })}
       </div>
@@ -1173,7 +1227,7 @@
       <div className="flex flex-wrap gap-2 mt-2">${suggestions.filter(s => !has(s)).map(s => html`<${Chip} key=${s} onClick=${() => add(s)}>+ ${s}</${Chip}>`)}</div>
       <form className="flex gap-2 mt-2" onSubmit=${e => { e.preventDefault(); add(v); }}><input className="inp" placeholder="Digitar outro…" value=${v} onChange=${e => setV(e.target.value)} /><${Btn} kind="soft" type="submit"><${I} n="Plus" s=${16} /></${Btn}></form></div>`;
   }
-  function Profile({ params }) {
+  function Profile({ params, go }) {
     const S = useStore();
     const p = S.profile, m = metrics(p);
     const [tab, setTab] = useState('bio');
@@ -1183,9 +1237,11 @@
     const setGym = days => { Store.set('profile', Object.assign({}, Store.S.profile, { gymDays: days })); rebuild(); };
     useEffect(() => { if (!S.settings.onboarded) Store.update('settings', s => Object.assign({}, s, { onboarded: true })); }, []);
     return html`<div>
-      <${Title} sub="O app usa estes dados para calcular metas, montar o cardápio e o treino" right=${html`<${Btn} kind="hot" onClick=${() => setWiz(true)}><${I} n="Sparkles" s=${16} />Refazer questionário</${Btn}>`}>Perfil e preferências</${Title}>
+      <${Title} sub="Suas metas saem destes dados">Perfil</${Title}>
+      <button className="pro-banner" onClick=${() => go('planos')}><img src="brand/icon-192.png" alt="" /><span className="flex-1"><b className="block">MetaFit Pro</b><span className="text-sm muted">Conheça os planos e o teste grátis</span></span><${I} n="ChevronRight" /></button>
+      <${Btn} kind="soft" className="w-full mb-4" onClick=${() => setWiz(true)}><${I} n="Sparkles" s=${16} />Refazer questionário</${Btn}>
       ${wiz ? html`<${Wizard} onDone=${() => setWiz(false)} />` : null}
-      <div className="tabs mb-4">${[['bio', 'Biometria e metas'], ['food', 'Preferências alimentares'], ['gym', 'Academia'], ['cfg', 'Ajustes e backup']].map(([k, l]) => html`<button key=${k} className=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${l}</button>`)}</div>
+      <div className="tabs mb-4">${[['bio', 'Metas'], ['food', 'Comida'], ['gym', 'Treino'], ['cfg', 'Ajustes']].map(([k, l]) => html`<button key=${k} className=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${l}</button>`)}</div>
       ${tab === 'bio' ? html`<div className="grid gap-4 lg:grid-cols-2">
         <${Card}><div className="grid grid-cols-2 gap-3">
           <${Field} label="Nome (opcional)"><input className="inp" value=${p.name} onChange=${e => set('name', e.target.value)} /></${Field}>
@@ -1227,11 +1283,11 @@
         <div className="grid sm:grid-cols-2 gap-3 mt-4"><${Field} as="div" label="Duração média do treino"><${Seg} options=${[[45, '45 min'], [60, '60 min'], [90, '90 min']]} value=${p.workoutMin} onChange=${v => { Store.set('profile', Object.assign({}, Store.S.profile, { workoutMin: v })); rebuild(); }} /></${Field}>
         <${Field} as="div" label="Cardio pós-treino"><${Seg} options=${[[20, '20 min'], [25, '25 min'], [30, '30 min']]} value=${p.cardioMin} onChange=${v => set('cardioMin', v)} /></${Field}></div>
       </${Card}>` : null}
-      ${tab === 'cfg' ? html`<${Settings} />` : null}
+      ${tab === 'cfg' ? html`<${Settings} go=${go} />` : null}
     </div>`;
   }
 
-  function Settings() {
+  function Settings({ go }) {
     const S = useStore();
     const fileRef = useRef(null);
     const [dl, setDl] = useState(undefined);
@@ -1280,20 +1336,66 @@
         ${txt ? html`<textarea className="inp mt-3 text-xs" rows="5" readOnly value=${txt} onFocus=${e => e.target.select()}></textarea><p className="muted text-sm">Selecione, copie e salve como .json.</p>` : null}
       </${Card}>
       ${window.MF_WEB ? html`<${Card}><h2 className="h2 flex items-center gap-2"><${I} n="User" />Sua conta</h2><p className="mt-2">Conectado como <b>${window.MF_WEB.email}</b>.</p><p className="muted text-sm mt-1">Seus dados ficam na sua conta e só você vê.</p><${Btn} kind="ghost" className="mt-3" onClick=${() => window.MF_WEB.logout()}>Sair da conta</${Btn}></${Card}>` : null}
-      <${Card}><h2 className="h2 flex items-center gap-2"><${I} n="AlertTriangle" />Zona de risco</h2>
-        <p className="mt-2 muted">Apaga todo o histórico deste aparelho e da nuvem. Exporte um backup antes.</p>
-        <${Btn} kind="danger" className="mt-3" onClick=${async () => { if (await ask('Apagar TODOS os dados? Isso não pode ser desfeito.', 'Apagar tudo')) { Store.replaceAll({}); const all = await Photos.all(); Object.keys(all).forEach(id => Photos.del(id)); toast('Dados apagados.'); } }}><${I} n="Trash2" s=${18} />Apagar tudo</${Btn}>
-      </${Card}>
+      <div className="rows">
+        ${[['planos', 'Planos e assinatura'], ['termos', 'Termos de uso'], ['privacidade', 'Política de privacidade']].map(([r, l]) => html`<button key=${r} className="row" onClick=${() => go(r)}><span>${l}</span><${I} n="ChevronRight" /></button>`)}
+        <button className="row danger" onClick=${async () => { if (await ask('Apagar os dados de ' + Store.profileName() + ' e todas as fotos deste aparelho? Isso não pode ser desfeito. Exporte um backup antes se quiser guardar o histórico.' + (window.MF_WEB ? ' O login da conta continua existindo.' : ''), 'Apagar tudo')) { Store.replaceAll({}); const all = await Photos.all(); Object.keys(all).forEach(id => Photos.del(id)); toast('Dados apagados.'); } }}><span>${window.MF_WEB ? 'Apagar meus dados' : 'Apagar minha conta e dados'}</span><${I} n="Trash2" s=${18} /></button>
+      </div>
+    </div>`;
+  }
+
+  // =====================================================================
+  // APRESENTAÇÃO, PLANOS E PÁGINAS LEGAIS (somente interface)
+  // =====================================================================
+  const INTRO = [
+    ['img/hero.jpg', 'Coma melhor sem dieta maluca', 'Registre o prato em segundos e saiba quanto ainda cabe no seu dia, com comida de verdade.'],
+    ['img/onboarding.jpg', 'Treinos simples, para quem nunca treinou', 'Passo a passo de cada aparelho, no seu ritmo e nos dias em que você pode.'],
+    ['img/hero.jpg', 'Suplementos explicados sem enrolação', 'Para que serve, se vale a pena e quais cuidados tomar, em português claro.'],
+  ];
+  function Intro({ onDone }) {
+    const [i, setI] = useState(0);
+    const [img, title, text] = INTRO[i];
+    return html`<div className="intro" role="dialog" aria-modal="true" aria-label="Conheça o MetaFit">
+      <div className="intro-photo" style=${{ backgroundImage: 'url(' + img + ')', backgroundPosition: i === 2 ? 'left center' : 'center' }}>
+        <div className="intro-top"><span><img src="brand/logo.svg" alt="MetaFit" /></span><button onClick=${onDone}>Pular</button></div></div>
+      <div className="intro-body"><h2>${title}</h2><p>${text}</p>
+        <div className="wiz-dots" aria-label=${'Tela ' + (i + 1) + ' de 3'}>${INTRO.map((_, j) => html`<i key=${j} className=${j === i ? 'on' : ''}></i>`)}</div>
+        <${Btn} kind="hot" className="w-full" onClick=${() => i < INTRO.length - 1 ? setI(i + 1) : onDone()}>${i < INTRO.length - 1 ? 'Continuar' : 'Montar meu plano'}</${Btn}>
+      </div></div>`;
+  }
+  const FEATS = [['Camera', 'Refeições por foto ou texto'], ['CalendarDays', 'Cardápio da semana e lista de compras'], ['Activity', 'Treinos para quem está começando'], ['Pill', 'Suplementos sem enrolação'], ['TrendingUp', 'Peso, glicose e pressão em gráficos']];
+  function Plans({ go }) {
+    const [plan, setPlan] = useState('anual');
+    const demo = () => toast('Versão de demonstração: nenhuma cobrança é feita.', 'warn');
+    return html`<div className="paywall">
+      <div className="flex justify-end"><button className="icon-btn" aria-label="Fechar" onClick=${() => go('perfil')}><${I} n="X" /></button></div>
+      <div className="pw-head"><img src="brand/icon-192.png" alt="" className="mx-auto" /><h1 className="h1 mt-3">MetaFit Pro</h1><p className="muted mt-1">Cuide de você um dia de cada vez. Comece com 7 dias grátis.</p></div>
+      <ul className="feats">${FEATS.map(([ic, t]) => html`<li key=${t}><${I} n=${ic} /><span>${t}</span></li>`)}</ul>
+      <div role="radiogroup" aria-label="Plano">${[['anual', 'Anual', 'Cobrado uma vez por ano', 'R$ XX,XX /ano', 'Melhor valor'], ['mensal', 'Mensal', 'Cobrado todo mês', 'R$ XX,XX /mês', null]].map(([id, l, d, price, tag]) => html`<button key=${id} role="radio" aria-checked=${plan === id} className=${'plan ' + (plan === id ? 'on' : '')} onClick=${() => setPlan(id)}>${tag ? html`<span className="tag">${tag}</span>` : null}<span><b>${l}</b><small>${d}</small></span><b>${price}</b></button>`)}</div>
+      <${Btn} kind="hot" className="w-full mt-4" onClick=${demo}>Começar 7 dias grátis</${Btn}>
+      <p className="legal mt-3">Depois do teste, R$ XX,XX por ${plan === 'anual' ? 'ano' : 'mês'}. A assinatura renova sozinha até você cancelar na loja do seu celular.</p>
+      <div className="legal mt-1 flex justify-center flex-wrap"><button onClick=${() => toast('Compras ainda não estão ativas nesta versão.', 'warn')}>Restaurar compras</button><button onClick=${() => go('termos')}>Termos</button><button onClick=${() => go('privacidade')}>Privacidade</button></div>
+      <button className="legal underline min-h-[44px]" onClick=${() => go('hoje')}>Agora não</button>
+    </div>`;
+  }
+  function Legal({ kind, go }) {
+    const t = kind === 'termos' ? 'Termos de uso' : 'Política de privacidade';
+    return html`<div>
+      <${Btn} kind="ghost" className="mb-4" onClick=${() => go('perfil')}><${I} n="ChevronLeft" s=${16} />Voltar</${Btn}>
+      <${Title}>${t}</${Title}>
+      <${Card}><p>Texto em preparação. Este documento precisa ser escrito e revisado antes da publicação nas lojas.</p></${Card}>
     </div>`;
   }
 
   // =====================================================================
   // CASCA DO APP
   // =====================================================================
-  const NAV = [['hoje', 'Hoje', 'Home'], ['comida', 'Diário', 'Utensils'], ['cardapio', 'Cardápio', 'CalendarDays'], ['treino', 'Treino', 'Dumbbell'], ['evolucao', 'Evolução', 'TrendingUp'], ['suplementos', 'Suplementos', 'Pill'], ['perfil', 'Perfil', 'User']];
+  const TABS = [['hoje', 'Hoje', 'Home', ['hoje']], ['comida', 'Comer', 'Utensils', ['comida', 'cardapio']], ['treino', 'Treinar', 'Activity', ['treino']], ['suplementos', 'Saúde', 'Heart', ['suplementos', 'evolucao', 'glicose']], ['perfil', 'Perfil', 'User', ['perfil', 'planos', 'termos', 'privacidade']]];
+  const ROUTES = TABS.flatMap(t => t[3]);
+  const ALIAS = { comer: 'comida', treinar: 'treino', saude: 'suplementos' };
+  const SUBS = [[['comida', 'Diário'], ['cardapio', 'Cardápio']], [['suplementos', 'Suplementos'], ['evolucao', 'Peso e medidas'], ['glicose', 'Glicose']]];
   function App() {
     const S = useStore();
-    const getRoute = () => { const h = location.hash.slice(1); return NAV.some(n => n[0] === h) ? h : 'hoje'; };
+    const getRoute = () => { let h = location.hash.slice(1); h = ALIAS[h] || h; return ROUTES.includes(h) ? h : 'hoje'; };
     const [route, setRoute] = useState(getRoute);
     const [params, setParams] = useState(null);
     const [toasts, setToasts] = useState([]);
@@ -1301,6 +1403,9 @@
     const [people, setPeople] = useState(false);
     useCelebrations(S);
     const [wiz, setWiz] = useState(false);
+    const [introDone, setIntroDone] = useState(() => { try { return !!localStorage.getItem('mf-intro-visto'); } catch (e) { return false; } });
+    const closeIntro = () => { try { localStorage.setItem('mf-intro-visto', '1'); } catch (e) { } setIntroDone(true); };
+    const skipIntro = introDone || S.settings.introSeen || S.settings.onboarded || Store.profiles.length > 1 || S.evo.length > 0 || Object.keys(S.months).length > 0;
     useEffect(() => {
       let shown = null;
       const check = () => { if (Store.S.settings.wizardDone) { setWiz(false); return; } if (shown !== Store.pid && Store.ready) { shown = Store.pid; setWiz(true); } };
@@ -1313,18 +1418,20 @@
     useEffect(() => { window.scrollTo(0, 0); }, [route]);
     const go = (r, prm) => { setParams(prm || null); if (location.hash.slice(1) !== r) { try { history.replaceState(null, '', '#' + r); } catch (e) { location.hash = r; } } setRoute(r); };
     const st = Store.syncState;
-    const Page = { hoje: Today, comida: Diary, cardapio: Menu, treino: Workout, evolucao: Evolution, suplementos: Supplements, perfil: Profile }[route] || Today;
-    return html`<div className="shell">
-      <aside className="side"><div className="brand"><span className="logo">M</span><div><b>MetaFit Pro</b><small>emagrecimento e recomposição</small></div></div>
+    const Page = { hoje: Today, comida: Diary, cardapio: Menu, treino: Workout, evolucao: Evolution, glicose: Evolution, suplementos: Supplements, perfil: Profile, planos: Plans, termos: Legal, privacidade: Legal }[route] || Today;
+    const tab = TABS.find(t => t[3].includes(route)) || TABS[0];
+    const sub = SUBS.find(g => g.some(x => x[0] === route));
+    return html`<div className=${'shell' + (route === 'hoje' ? ' on-hoje' : route === 'planos' ? ' on-planos' : '')}>
+      <aside className="side"><div className="brandmark"><img src="brand/logo.svg" alt="MetaFit" /></div>
         <button className="who" onClick=${() => setPeople(true)}><span className="av">${Store.profileName().slice(0, 1).toUpperCase()}</span><span className="flex-1 text-left"><small>Usando como</small><b>${Store.profileName()}</b></span><${I} n="Repeat" s=${16} /></button>
-        <nav>${NAV.map(([r, l, ic]) => html`<button key=${r} className=${route === r ? 'on' : ''} onClick=${() => go(r)}><${I} n=${ic} />${l}</button>`)}</nav>
-        <div className="side-foot"><${I} n=${st === 'nuvem' ? 'Cloud' : 'CloudOff'} s=${16} />${st === 'nuvem' ? 'Sincronizado' : st === 'sincronizando' ? 'Sincronizando…' : 'Só neste aparelho'}${AI.ready ? html`<span className="ml-auto flex items-center gap-1"><${I} n="Sparkles" s=${14} />IA</span>` : null}</div>
+        <nav>${TABS.map(([r, l, ic]) => html`<button key=${r} className=${tab[0] === r ? 'on' : ''} onClick=${() => go(r)}><${I} n=${ic} />${l}</button>`)}</nav>
+        <div className="side-foot"><${I} n=${st === 'nuvem' ? 'Cloud' : 'CloudOff'} s=${16} />${st === 'nuvem' ? 'Sincronizado' : st === 'sincronizando' ? 'Sincronizando…' : 'Só neste aparelho'}</div>
       </aside>
-      <header className="top"><div className="brand"><span className="logo">M</span><b>MetaFit Pro</b></div><div className="flex items-center gap-1"><span className="muted text-xs flex items-center gap-1"><${I} n=${st === 'nuvem' ? 'Cloud' : 'CloudOff'} s=${14} /></span><button className="who-sm" aria-label=${'Trocar pessoa, usando ' + Store.profileName()} onClick=${() => setPeople(true)}><span className="av">${Store.profileName().slice(0, 1).toUpperCase()}</span>${Store.profileName()}</button></div></header>
+      <header className="top"><div className="brandmark"><img src="brand/logo.svg" alt="MetaFit" /></div><button className="who-sm" aria-label=${'Trocar pessoa, usando ' + Store.profileName()} onClick=${() => setPeople(true)}><span className="av">${Store.profileName().slice(0, 1).toUpperCase()}</span></button></header>
       <${PeopleModal} open=${people} onClose=${() => setPeople(false)} go=${go} />
-      <main className="main">${Store.storageError ? html`<p className="flag bad mb-4">O armazenamento deste navegador está cheio e os últimos dados podem não ter sido salvos aqui. Exporte um backup no Perfil e apague fotos antigas.</p>` : null}<${Page} key=${route + Store.pid} go=${go} params=${params} /></main>
-      <nav className=${'bottom' + (route === 'perfil' || route === 'suplementos' ? ' none' : '')} style=${{ '--i': Math.max(0, NAV.findIndex(n => n[0] === route)) }}>${NAV.filter(n => n[0] !== 'perfil' && n[0] !== 'suplementos').map(([r, l, ic]) => html`<button key=${r} className=${route === r ? 'on' : ''} onClick=${() => go(r)}><${I} n=${ic} s=${22} /><span>${l}</span></button>`)}</nav>
-      ${wiz ? html`<${Wizard} onDone=${() => { setWiz(false); Store.update('settings', s => Object.assign({}, s, { wizardDone: true, onboarded: true })); }} />` : null}
+      <main className="main">${Store.storageError ? html`<p className="flag bad mb-4">O armazenamento deste navegador está cheio e os últimos dados podem não ter sido salvos aqui. Exporte um backup no Perfil e apague fotos antigas.</p>` : null}${sub ? html`<${SubNav} items=${sub} value=${route} go=${go} />` : null}<${Page} key=${route + Store.pid} go=${go} params=${params} only=${route === 'glicose' ? 'glicose' : null} kind=${route} /></main>
+      <nav className="bottom" aria-label="Principal">${TABS.map(([r, l, ic]) => html`<button key=${r} className=${tab[0] === r ? 'on' : ''} aria-current=${tab[0] === r ? 'page' : undefined} onClick=${() => go(r)}><span className="ic"><${I} n=${ic} s=${22} /></span><span>${l}</span></button>`)}</nav>
+      ${wiz ? (skipIntro ? html`<${Wizard} onDone=${() => { setWiz(false); Store.update('settings', s => Object.assign({}, s, { wizardDone: true, onboarded: true })); }} />` : html`<${Intro} onDone=${closeIntro} />`) : null}
       <div className="toasts" aria-live="polite">${toasts.map(t => html`<div key=${t.id} className=${'toast ' + t.kind}>${t.msg}</div>`)}</div>
       ${dlg ? html`<div className="modal-bg"><div className="modal" role="alertdialog" aria-modal="true"><p className="text-lg">${dlg.text}</p><div className="flex gap-2 mt-4 justify-end"><${Btn} kind="ghost" onClick=${() => { dlg.res(false); setDlg(null); }}>Cancelar</${Btn}><${Btn} kind=${/apagar|descartar/i.test(dlg.okLabel) ? 'danger' : 'pri'} onClick=${() => { dlg.res(true); setDlg(null); }}>${dlg.okLabel}</${Btn}></div></div></div>` : null}
     </div>`;

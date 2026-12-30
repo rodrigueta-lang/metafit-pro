@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="100" viewBox="0 0 420 100" role="img" aria-label="MetaFit">
+<g><path fill="#2F6B52" d="M14 88C8 74 8 56 17 42C29 23 52 17 80 18C83 46 76 68 60 80C46 90 29 93 14 88Z"/>
+<path fill="none" stroke="#F4FAF4" stroke-width="7.5" stroke-linecap="round" d="M20 82C34 77 40 68 38 60C36 52 40 47 49 46C58 45 63 41 66 34"/>
+<circle cx="84" cy="12" r="9" fill="#FFB547"/></g>
+<g transform="translate(118 0)"><g fill="none" stroke="#1F2A24" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+<path d="M5 75V25L27 56L49 25V75"/>
+<path d="M66 58H100C100 47 93 41 83 41C73 41 66 48 66 58C66 69 73 75 84 75C90 75 95 73 98 70"/>
+<path d="M119 28V65C119 72 123 75 131 75M110 43H132"/>
+<path d="M181 43V75M181 58C181 48 174 41 165 41C155 41 148 48 148 58C148 68 155 75 165 75C174 75 181 68 181 58"/>
+</g>
+<g fill="none" stroke="#2F6B52" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+<path d="M204 75V25H234M204 50H228"/>
+<path d="M249 43V75"/>
+<path d="M272 28V65C272 72 276 75 284 75M263 43H285"/>
+</g>
+<circle cx="249" cy="27" r="6.5" fill="#FFB547"/></g>
+</svg>
