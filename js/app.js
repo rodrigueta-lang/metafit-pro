@@ -193,6 +193,109 @@
     </${Card}>`;
   }
 
+
+  // ---------- suplementos e vitaminas ----------
+  const nrm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const findSupp = q => { const n = nrm(q); if (!n) return null; return D.SUPPS.find(x => nrm(x.name).includes(n) || n.includes(nrm(x.name)) || x.alias.some(a => n.includes(nrm(a)) || nrm(a).includes(n))) || null; };
+  const EV = { forte: ['Evidência forte', 'gi-b'], moderada: ['Evidência moderada', 'gi-m'], fraca: ['Evidência fraca', 'gi-a'] };
+  const VERD = { manter: 'Vale manter', opcional: 'Opcional', cortar: 'Eu cortaria' };
+  const TIMES = [['manha', 'Manhã'], ['almoco', 'Almoço'], ['tarde', 'Tarde'], ['noite', 'Noite']];
+  function suppAlerts(list, p) {
+    const a = [], meds = p.meds || [];
+    const glu = list.filter(x => x.glu || (D.SUPPS.find(y => y.id === x.base) || {}).glu);
+    if ((meds.includes('insulina') || meds.includes('sulfonilureia')) && glu.length) a.push('Você usa remédio de diabetes e toma ' + glu.map(x => x.name).join(', ') + ', que também baixa(m) a glicose. Risco de hipoglicemia: fale com seu médico antes de continuar.');
+    else if (glu.length >= 2) a.push(glu.map(x => x.name).join(', ') + ' podem baixar a glicose juntos. Se sentir tremedeira, suor frio ou fraqueza, coma algo e avise o médico.');
+    if (p.pregnant && list.some(x => ['berberina', 'cardo', 'cafeina', 'vitd'].includes(x.base))) a.push('Na gestação ou amamentação, confirme cada suplemento com o obstetra. Berberina é contraindicada.');
+    if (p.kidney && list.some(x => ['creatina', 'magnesio', 'cromo', 'whey'].includes(x.base))) a.push('Com doença nos rins, creatina, magnésio, cromo e proteína extra só com orientação do nefrologista.');
+    return a;
+  }
+  function SuppInfo({ s }) {
+    const ev = EV[s.ev] || EV.fraca;
+    return html`<div className="space-y-2 text-sm">
+      <div className="flex gap-2 flex-wrap"><span className=${'badge ' + ev[1]}>${ev[0]}</span><span className=${'badge ' + (s.verdict === 'cortar' ? 'gi-a' : s.verdict === 'manter' ? 'gi-b' : 'gi-m')}>${VERD[s.verdict] || 'Opcional'}</span>${s.glu ? html`<span className="badge gi-m">Pode baixar a glicose</span>` : null}</div>
+      <p><b>Para que serve:</b> ${s.what}</p>
+      ${s.dose ? html`<p><b>Dose:</b> ${s.dose}</p>` : null}
+      ${s.how ? html`<p><b>Como tomar:</b> ${s.how}</p>` : null}
+      ${s.care ? html`<p><b>Cuidados:</b> ${s.care}</p>` : null}
+      ${(s.interactions || []).length ? html`<p><b>Com o que você toma:</b> ${s.interactions.join(' ')}</p>` : null}
+      ${s.why ? html`<p><b>Para você:</b> ${s.why}</p>` : null}
+    </div>`;
+  }
+  function Supplements() {
+    const S = useStore(), p = S.profile, k = dkey(), day = Store.day(k);
+    const list = (S.settings.supps || []);
+    const taken = day.supps || [];
+    const [res, setRes] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [q, setQ] = useState('');
+    const [time, setTime] = useState('manha');
+    const [open, setOpen] = useState(null);
+    const camRef = useRef(null), galRef = useRef(null);
+    const canAI = AI.ready && S.settings.ai;
+    const save = l => Store.update('settings', st => Object.assign({}, st, { supps: l }));
+    const add = () => { if (!res) return; save(list.concat(Object.assign({}, res, { sid: 's' + Date.now().toString(36), time }))); setRes(null); setQ(''); toast(res.name + ' adicionado aos seus suplementos.'); };
+    const fromBase = b => Object.assign({}, b, { base: b.id, by: 'guia' });
+    const lookup = async () => {
+      const b = findSupp(q);
+      if (b) { setRes(fromBase(b)); return; }
+      if (!canAI) { toast('Não achei no guia. Com o Claude ligado, ele explica qualquer suplemento.', 'warn'); return; }
+      setBusy(true);
+      try { const r = await AI.supplement(q, p, list.map(x => x.name)); if (r) { const b2 = findSupp(r.name); setRes(Object.assign(r, { base: b2 ? b2.id : null })); } else toast('Não reconheci como suplemento.', 'warn'); }
+      catch (e) { const t = AI.errText(e); if (t) toast(t, 'bad'); }
+      setBusy(false);
+    };
+    const onFile = async file => {
+      if (!file) return;
+      if (!canAI || !AI.images) { toast('A foto precisa do Claude ligado. Digite o nome do suplemento.', 'warn'); return; }
+      setBusy(true);
+      try {
+        const img = await M.shrink(file, 1400, 0.85);
+        const r = await AI.supplement(img, p, list.map(x => x.name));
+        if (r) { const b2 = findSupp(r.name); setRes(Object.assign(r, { base: b2 ? b2.id : null })); } else toast('Não parece um suplemento ou vitamina. Tente uma foto mais de perto do rótulo.', 'warn');
+      } catch (e) { const t = AI.errText(e); if (t) toast(t, 'bad'); }
+      setBusy(false);
+    };
+    const toggle = sid => Store.setDay(k, d => Object.assign({}, d, { supps: (d.supps || []).includes(sid) ? d.supps.filter(x => x !== sid) : (d.supps || []).concat(sid) }));
+    const alerts = suppAlerts(list, p);
+    return html`<div>
+      <${Title} sub="Fotografe o pote: o app explica o que é, se vale a pena e os cuidados">Suplementos e vitaminas</${Title}>
+      <${Card}>
+        <div className="flex gap-2 flex-wrap"><${Btn} kind="hot" onClick=${() => camRef.current.click()} disabled=${busy}><${I} n="Camera" s=${18} />Fotografar o pote</${Btn}><${Btn} kind="soft" onClick=${() => galRef.current.click()} disabled=${busy}><${I} n="Image" s=${18} />Da galeria</${Btn}></div>
+        <input ref=${camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
+        <input ref=${galRef} type="file" accept="image/*" className="hidden" onChange=${e => { onFile(e.target.files[0]); e.target.value = ''; }} />
+        <form className="flex gap-2 mt-3" onSubmit=${e => { e.preventDefault(); lookup(); }}><input className="inp" placeholder="Ou digite: creatina, vitamina D, berberina…" value=${q} onChange=${e => setQ(e.target.value)} /><${Btn} kind="soft" type="submit" disabled=${busy || !q.trim()}>Ver</${Btn}></form>
+        ${busy ? html`<p className="muted mt-3 flex items-center gap-2"><span className="spin"></span>Lendo o rótulo…</p>` : null}
+        ${res ? html`<div className="panel mt-4"><h3 className="h3">${res.name}${res.brand ? html` <span className="muted text-sm">· ${res.brand}</span>` : null}</h3><div className="mt-2"><${SuppInfo} s=${res} /></div>
+          <div className="flex items-center gap-2 mt-3 flex-wrap"><span className="text-sm">Quando você toma:</span><${Seg} options=${TIMES} value=${time} onChange=${setTime} /></div>
+          <div className="flex gap-2 mt-3 flex-wrap"><${Btn} onClick=${add}><${I} n="Plus" s=${16} />Adicionar aos meus suplementos</${Btn}><${Btn} kind="ghost" onClick=${() => setRes(null)}>Fechar</${Btn}></div></div>` : null}
+        <p className="text-xs muted mt-3">${canAI ? 'A foto é lida pelo Claude e conta no seu limite diário de análises.' : 'Sem o Claude, o app usa o guia com os 16 suplementos mais comuns.'} Informação para orientação: confirme com seu médico, principalmente se usa remédios.</p>
+      </${Card}>
+      ${alerts.map((a, i) => html`<p key=${i} className="warn-box text-sm mt-4">${a}</p>`)}
+      <${Card} className="mt-4"><h2 className="h2 flex items-center gap-2"><${I} n="Pill" />Meus suplementos</h2>
+        ${list.length ? html`<ul className="mt-3 space-y-2">${list.map(x => html`<li key=${x.sid} className="supp">
+          <button className=${'supp-check ' + (taken.includes(x.sid) ? 'on' : '')} aria-label=${'Tomei ' + x.name} onClick=${() => toggle(x.sid)}><${I} n="Check" s=${18} /></button>
+          <button className="flex-1 text-left min-w-0" onClick=${() => setOpen(open === x.sid ? null : x.sid)}><b>${x.name}</b><span className="block text-sm muted truncate">${(TIMES.find(t => t[0] === x.time) || [0, ''])[1]}${x.dose ? ' · ' + x.dose : ''} · ${VERD[x.verdict] || 'Opcional'}</span></button>
+          <button className="icon-btn" aria-label="Remover" onClick=${async () => { if (await ask('Tirar "' + x.name + '" da lista?')) save(list.filter(y => y.sid !== x.sid)); }}><${I} n="Trash2" s=${18} /></button>
+          ${open === x.sid ? html`<div className="w-full mt-2"><${SuppInfo} s=${x} /></div>` : null}
+        </li>`)}</ul>
+        <p className="text-sm muted mt-3">${taken.length} de ${list.length} tomados hoje.</p>` : html`<p className="muted mt-2">Nenhum ainda. Fotografe o pote ou digite o nome acima.</p>`}
+      </${Card}>
+      <${Card} className="mt-4"><h2 className="h2">Guia rápido</h2><p className="muted text-sm mt-1">Os 16 mais comuns, com o que os estudos dizem.</p>
+        <div className="grid sm:grid-cols-2 gap-2 mt-3">${D.SUPPS.map(b => html`<button key=${b.id} className="fav" onClick=${() => { setRes(fromBase(b)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><span>${b.name}</span><span className=${'badge ' + EV[b.ev][1]}>${b.ev}</span></button>`)}</div>
+      </${Card}>
+    </div>`;
+  }
+  // cartão na tela Hoje
+  function SuppToday({ k, go }) {
+    const S = useStore(), list = S.settings.supps || [], day = Store.day(k), taken = day.supps || [];
+    const toggle = sid => Store.setDay(k, d => Object.assign({}, d, { supps: (d.supps || []).includes(sid) ? d.supps.filter(x => x !== sid) : (d.supps || []).concat(sid) }));
+    return html`<${Card}>
+      <div className="flex items-center justify-between gap-2"><h2 className="h2 flex items-center gap-2"><${I} n="Pill" />Suplementos</h2>${list.length ? html`<b>${taken.length}/${list.length}</b>` : null}</div>
+      ${list.length ? html`<div className="flex flex-wrap gap-2 mt-3">${list.map(x => html`<${Chip} key=${x.sid} on=${taken.includes(x.sid)} onClick=${() => toggle(x.sid)}>${taken.includes(x.sid) ? '✓ ' : ''}${x.name}</${Chip}>`)}</div>` : html`<p className="muted text-sm mt-2">Fotografe seus potes e o app diz o que vale a pena tomar.</p>`}
+      <${Btn} kind="soft" className="mt-3" onClick=${() => go('suplementos')}><${I} n="Camera" s=${16} />${list.length ? 'Ver e adicionar' : 'Fotografar suplemento'}</${Btn}>
+    </${Card}>`;
+  }
+
   // ---------- guia do exercício (para leigos) ----------
   const ytUrl = name => 'https://www.youtube.com/results?search_query=' + encodeURIComponent('como fazer ' + name + ' academia execução correta');
   function GuideBody({ exId }) {
@@ -508,6 +611,7 @@
           <p className="muted text-sm mt-1">IMC ${m.imc} · ${m.imcLabel}</p>
           <${Btn} kind="soft" className="mt-3" onClick=${() => go('evolucao', { add: true })}><${I} n="Plus" s=${16} />Registrar evolução</${Btn}>
         </${Card}>
+        <${SuppToday} k=${k} go=${go} />
         <${Card}>
           <h2 className="h2 flex items-center gap-2"><${I} n="Utensils" />Refeições de hoje</h2>
           ${day.meals.length ? html`<ul className="mt-2 divide">${day.meals.map(ml => html`<li key=${ml.id} className="py-2 flex justify-between gap-2"><span className="truncate">${ml.name}</span><span className="muted whitespace-nowrap">${ml.kcal} kcal</span></li>`)}</ul>` : html`<p className="mt-2 muted">Nada registrado. Tire foto do prato ou registre do cardápio.</p>`}
@@ -1186,7 +1290,7 @@
   // =====================================================================
   // CASCA DO APP
   // =====================================================================
-  const NAV = [['hoje', 'Hoje', 'Home'], ['comida', 'Diário', 'Utensils'], ['cardapio', 'Cardápio', 'CalendarDays'], ['treino', 'Treino', 'Dumbbell'], ['evolucao', 'Evolução', 'TrendingUp'], ['perfil', 'Perfil', 'User']];
+  const NAV = [['hoje', 'Hoje', 'Home'], ['comida', 'Diário', 'Utensils'], ['cardapio', 'Cardápio', 'CalendarDays'], ['treino', 'Treino', 'Dumbbell'], ['evolucao', 'Evolução', 'TrendingUp'], ['suplementos', 'Suplementos', 'Pill'], ['perfil', 'Perfil', 'User']];
   function App() {
     const S = useStore();
     const getRoute = () => { const h = location.hash.slice(1); return NAV.some(n => n[0] === h) ? h : 'hoje'; };
@@ -1209,7 +1313,7 @@
     useEffect(() => { window.scrollTo(0, 0); }, [route]);
     const go = (r, prm) => { setParams(prm || null); if (location.hash.slice(1) !== r) { try { history.replaceState(null, '', '#' + r); } catch (e) { location.hash = r; } } setRoute(r); };
     const st = Store.syncState;
-    const Page = { hoje: Today, comida: Diary, cardapio: Menu, treino: Workout, evolucao: Evolution, perfil: Profile }[route] || Today;
+    const Page = { hoje: Today, comida: Diary, cardapio: Menu, treino: Workout, evolucao: Evolution, suplementos: Supplements, perfil: Profile }[route] || Today;
     return html`<div className="shell">
       <aside className="side"><div className="brand"><span className="logo">M</span><div><b>MetaFit Pro</b><small>emagrecimento e recomposição</small></div></div>
         <button className="who" onClick=${() => setPeople(true)}><span className="av">${Store.profileName().slice(0, 1).toUpperCase()}</span><span className="flex-1 text-left"><small>Usando como</small><b>${Store.profileName()}</b></span><${I} n="Repeat" s=${16} /></button>
@@ -1219,7 +1323,7 @@
       <header className="top"><div className="brand"><span className="logo">M</span><b>MetaFit Pro</b></div><div className="flex items-center gap-1"><span className="muted text-xs flex items-center gap-1"><${I} n=${st === 'nuvem' ? 'Cloud' : 'CloudOff'} s=${14} /></span><button className="who-sm" aria-label=${'Trocar pessoa, usando ' + Store.profileName()} onClick=${() => setPeople(true)}><span className="av">${Store.profileName().slice(0, 1).toUpperCase()}</span>${Store.profileName()}</button></div></header>
       <${PeopleModal} open=${people} onClose=${() => setPeople(false)} go=${go} />
       <main className="main">${Store.storageError ? html`<p className="flag bad mb-4">O armazenamento deste navegador está cheio e os últimos dados podem não ter sido salvos aqui. Exporte um backup no Perfil e apague fotos antigas.</p>` : null}<${Page} key=${route + Store.pid} go=${go} params=${params} /></main>
-      <nav className=${'bottom' + (route === 'perfil' ? ' none' : '')} style=${{ '--i': Math.max(0, NAV.findIndex(n => n[0] === route)) }}>${NAV.filter(n => n[0] !== 'perfil').map(([r, l, ic]) => html`<button key=${r} className=${route === r ? 'on' : ''} onClick=${() => go(r)}><${I} n=${ic} s=${22} /><span>${l}</span></button>`)}</nav>
+      <nav className=${'bottom' + (route === 'perfil' || route === 'suplementos' ? ' none' : '')} style=${{ '--i': Math.max(0, NAV.findIndex(n => n[0] === route)) }}>${NAV.filter(n => n[0] !== 'perfil' && n[0] !== 'suplementos').map(([r, l, ic]) => html`<button key=${r} className=${route === r ? 'on' : ''} onClick=${() => go(r)}><${I} n=${ic} s=${22} /><span>${l}</span></button>`)}</nav>
       ${wiz ? html`<${Wizard} onDone=${() => { setWiz(false); Store.update('settings', s => Object.assign({}, s, { wizardDone: true, onboarded: true })); }} />` : null}
       <div className="toasts" aria-live="polite">${toasts.map(t => html`<div key=${t.id} className=${'toast ' + t.kind}>${t.msg}</div>`)}</div>
       ${dlg ? html`<div className="modal-bg"><div className="modal" role="alertdialog" aria-modal="true"><p className="text-lg">${dlg.text}</p><div className="flex gap-2 mt-4 justify-end"><${Btn} kind="ghost" onClick=${() => { dlg.res(false); setDlg(null); }}>Cancelar</${Btn}><${Btn} kind=${/apagar|descartar/i.test(dlg.okLabel) ? 'danger' : 'pri'} onClick=${() => { dlg.res(true); setDlg(null); }}>${dlg.okLabel}</${Btn}></div></div></div>` : null}

@@ -801,6 +801,21 @@ Se a foto não for de comida, devolva {"items":[],"tip":"Não parece uma foto de
       return { items: out.items, gi, plate: pl, tip: String(out.tip || ''), warnings: [...new Set((Array.isArray(out.warnings) ? out.warnings.map(String) : []).concat(vio))], confidence: String(out.confidence || '') };
     },
 
+    // suplemento/vitamina: foto do rótulo ou nome digitado
+    async supplement(input, p, current, onText) {
+      const meds = (p.meds || []).join(', ') || 'nenhum informado';
+      const ctx = `Pessoa: ${p.sex === 'f' ? 'mulher' : 'homem'}, ${p.age || '?'} anos, ${p.weight || '?'} kg, objetivo ${p.goal || 'emagrecer'}, dieta ${p.diet || 'equilibrada'}${p.pregnant ? ', GRÁVIDA/AMAMENTANDO' : ''}${p.kidney ? ', tem doença nos rins' : ''}. Remédios: ${meds}. Já toma: ${(current || []).join(', ') || 'nada'}.`;
+      const prompt = `Você é farmacêutico e nutricionista, honesto e baseado em evidência. ${typeof input === 'string' ? 'O usuário quer saber sobre o suplemento: "' + input.slice(0, 200) + '".' : 'Leia o rótulo do suplemento/vitamina da foto.'}
+${ctx}
+Explique em português simples, para leigo. Seja honesto: se a evidência é fraca, diga. Considere a dose do rótulo e as interações com o que a pessoa já toma e com os remédios dela.
+Responda SOMENTE com JSON: {"name":"nome em português","brand":"marca ou vazio","dose":"dose por porção do rótulo","what":"para que serve em 1 frase","ev":"forte|moderada|fraca","how":"como e quando tomar","care":"efeitos colaterais e cuidados em 1-2 frases","interactions":["interação relevante com o que já toma ou remédios"],"glu":true,"verdict":"manter|opcional|cortar","why":"por que, em 1 frase, para esta pessoa"}
+glu = true se pode baixar a glicose. Se não for suplemento ou vitamina, devolva {"name":""}.`;
+      const out = await this.sample.json(prompt, typeof input === 'string' ? { onText, cache: false, task: 'text' } : { images: [input], onText, cache: false, task: 'photo' });
+      if (!out || typeof out.name !== 'string') throw { code: 'invalid_json' };
+      if (!out.name) return null;
+      return { id: 'ai-' + Date.now().toString(36), name: out.name.slice(0, 60), brand: String(out.brand || '').slice(0, 40), dose: String(out.dose || ''), what: String(out.what || ''), ev: ['forte', 'moderada', 'fraca'].includes(out.ev) ? out.ev : 'fraca', how: String(out.how || ''), care: String(out.care || ''), interactions: Array.isArray(out.interactions) ? out.interactions.map(String).slice(0, 4) : [], glu: !!out.glu, verdict: ['manter', 'opcional', 'cortar'].includes(out.verdict) ? out.verdict : 'opcional', why: String(out.why || ''), by: 'claude' };
+    },
+
     async parseText(txt, p, onText) {
       const prompt = `Você é nutricionista. O usuário descreveu o que comeu/bebeu (comida brasileira é comum): "${String(txt).slice(0, 1500)}".
 Converta em itens com gramas (ou ml para bebidas) estimadas pelas medidas caseiras ditas, com calorias e macros.

@@ -298,4 +298,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .tread-grid small { font-size: 12px; color: var(--ink2) }
 .pill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--soft) }
 
+.supp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: 16px; background: var(--soft) }
+.supp-check { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); color: transparent; flex: none; transition: transform .15s }
+.supp-check.on { background: #0b6b4f; border-color: #0b6b4f; color: #fff }
+.supp-check:active { transform: scale(.94) }
+
 @tailwind utilities;
